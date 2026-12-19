@@ -60,7 +60,7 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 2px solid #37886a; outline-offset: 2px; }
 a { color: inherit; }
 button svg { flex: none; }
-.workspace { display: grid; grid-template-rows: 64px minmax(0, 1fr); height: 100dvh; min-height: 540px; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 64px minmax(0, 1fr); height: 100dvh; min-height: 540px; }
 .topbar { display: flex; align-items: center; gap: 18px; padding: 0 22px; color: #f7fcf6; background: #19382e; position: relative; z-index: 5; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-size: 23px; font-weight: 760; letter-spacing: -.075em; }
 .brand-icon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 9px; color: #18382c; background: #c6ecc8; }
@@ -166,7 +166,7 @@ button svg { flex: none; }
 .connector-grip:active { cursor: grabbing; }
 .connector-preview { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; }
 .react-flow__edge.selected .react-flow__edge-path { stroke: var(--accent) !important; stroke-width: 2.2 !important; }
-.board-overview { display: grid; gap: 6px; margin: 0 16px 17px 0; text-align: right; }
+.board-overview { display: grid; gap: 8px; margin: 0 16px 17px 0; text-align: right; }
 .board-overview .react-flow__minimap { position: relative; inset: auto; margin: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--paper); }
 .react-flow__minimap svg { width: 132px; height: 91px; display: block; }
 .canvas-controls { position: absolute; z-index: 4; bottom: 17px; left: 16px; display: grid; justify-items: start; gap: 7px; }
@@ -242,4 +242,9 @@ dialog::backdrop { background: #102b2270; }
   .top-actions { gap: 5px; }
   .top-button, .primary-button { padding: 7px; }
   .top-divider { display: none; }
+}
+
+@media (max-width: 360px) {
+  .topbar :is(.top-button, .primary-button) { width: 35px; }
+  .topbar :is(.top-button, .primary-button) > span { display: none; }
 }

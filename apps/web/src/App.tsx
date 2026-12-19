@@ -156,8 +156,8 @@ function Workspace() {
             <span className="room-tooltip" aria-hidden>{statusLabel}</span>
           </span>
           <span className="visually-hidden" role="status">Connection status: {statusLabel}</span>
-          <button className="top-button" onClick={() => void createBoard()} disabled={creating}><Plus size={16} /> <span>{creating ? 'Creating…' : 'New board'}</span></button>
-          <button className="primary-button" onClick={() => openDialog('share')}><Link2 size={16} /><span>Share</span></button>
+          <button className="top-button" title="New board" aria-label={creating ? 'Creating…' : 'New board'} onClick={() => void createBoard()} disabled={creating}><Plus size={16} /> <span>{creating ? 'Creating…' : 'New board'}</span></button>
+          <button className="primary-button" title="Share" aria-label="Share" onClick={() => openDialog('share')}><Link2 size={16} /><span>Share</span></button>
         </div>
         {createError && <div className="create-feedback" role="alert">{createError}</div>}
         {newBoardPath && <div className="create-feedback" role="status">
