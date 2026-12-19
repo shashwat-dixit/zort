@@ -1,6 +1,6 @@
 import { ChevronDown, Plus } from 'lucide-react'
 import type { NodeKind } from '@zort/board'
-import { commonGroups, componentGroups, specializedGroups } from './components'
+import { commonGroups, componentGroups, specializedGroups, technologyGroups } from './components'
 
 type PaletteProps = {
   disabled: boolean
@@ -26,6 +26,10 @@ export function Palette(props: PaletteProps) {
   return (
     <div className="component-palette" onKeyDown={(event) => event.stopPropagation()}>
       <PaletteGroups groups={commonGroups} {...props} />
+      <details className="more-components">
+        <summary>Technologies <ChevronDown size={15} aria-hidden="true" /></summary>
+        <PaletteGroups groups={technologyGroups} {...props} />
+      </details>
       <details className="more-components">
         <summary>More components <ChevronDown size={15} aria-hidden="true" /></summary>
         <PaletteGroups groups={specializedGroups} {...props} />

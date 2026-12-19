@@ -11,7 +11,9 @@ pnpm install
 pnpm dev:prototype
 ```
 
-Open [the example board](http://127.0.0.1:5173/). Use **New board** to start blank or copy the notification-service exercise. To collaborate, copy the board link and open it in a second browser profile on the same computer.
+Open [the example board](http://127.0.0.1:5173/). Use **New board** to open a blank canvas. Add an optional title and prompt in the Session brief. To collaborate, copy the board link and open it in a second browser profile on the same computer.
+
+Select a connector to set its arrow direction or disconnect it. Open **Technologies** in the component palette for AWS services, Redis, Apache Kafka, and other named products.
 
 Enable **Keep a copy on this device** to try IndexedDB recovery. An edit stored in this browser is visible to the other profile once it syncs. The local server stores room snapshots in `.zort/prototype.sqlite`.
 

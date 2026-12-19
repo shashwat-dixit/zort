@@ -29,6 +29,12 @@ button svg { flex: none; }
 .crumb > span, .crumb > svg { color: #b5cbbf; }
 .crumb strong { overflow: hidden; text-overflow: ellipsis; font-weight: 620; }
 .top-actions { margin-left: auto; display: flex; align-items: center; flex: none; gap: 10px; }
+.create-feedback {
+  position: absolute; right: 12px; top: calc(100% + 7px); max-width: min(340px, calc(100vw - 24px));
+  padding: 9px 12px; color: #72471d; background: #fff3df; border: 1px solid #eed5a9;
+  border-radius: 7px; font-size: 12px;
+}
+.create-feedback a { font-weight: 680; }
 .room-status { color: #c2ded0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; margin-right: 4px; }
 .room-status.reconnecting, .room-status.unavailable { color: #ffcf9c; }
 .top-button, .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 8px; padding: 8px 12px; min-height: 35px; font-size: 12px; line-height: 1.1; font-weight: 680; white-space: nowrap; }
@@ -67,8 +73,16 @@ button svg { flex: none; }
 .palette-plus { color: #75897e; margin-left: auto; }
 .palette-help { border-top: 1px solid var(--line); color: var(--muted); margin: 18px 7px 0; padding-top: 13px; gap: 8px; display: flex; align-items: flex-start; font-size: 11px; line-height: 1.5; }
 .palette-help svg { flex: none; }
-.editor { min-width: 0; min-height: 0; display: grid; grid-template-rows: 43px minmax(0, 1fr); position: relative; overflow: hidden; }
-.editor-toolbar { display: flex; justify-content: space-between; align-items: center; padding: 0 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.editor { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); position: relative; overflow: hidden; }
+.editor-toolbar { display: flex; align-items: center; gap: 8px; min-height: 43px; padding: 0 12px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.brief-toggle { margin-left: auto; white-space: nowrap; }
+.connection-tools { display: flex; align-items: center; gap: 5px; }
+.connection-tools select, .disconnect-button {
+  padding: 5px 7px; min-height: 28px; background: #fff; border: 1px solid var(--line);
+  border-radius: 6px; color: #426356; font: inherit; font-size: 11px; font-weight: 650;
+}
+.disconnect-button { display: inline-flex; align-items: center; gap: 4px; color: #9d3847; }
+.disconnect-button:hover { background: #f9ecee; }
 .history-controls { display: flex; align-items: center; gap: 4px; }
 .icon-button, .text-button { background: transparent; color: #426356; border: 0; border-radius: 6px; }
 .icon-button { width: 30px; height: 30px; display: inline-grid; place-items: center; }
@@ -100,6 +114,7 @@ button svg { flex: none; }
 .diagram-node .react-flow__handle { background: #fbfffd; border: 1px solid #98afa1; width: 9px; height: 9px; }
 .diagram-node .react-flow__handle:hover { background: #a4d3b6; border-color: #2c8061; }
 .react-flow__node-component:hover .diagram-node { border-color: #80ad94; }
+.react-flow__edge.selected .react-flow__edgeupdater { fill: transparent; stroke: #2b8262; stroke-opacity: .65; stroke-width: 1; stroke-dasharray: 2 2; }
 .react-flow__edge.selected .react-flow__edge-path { stroke: #2b8262 !important; stroke-width: 2.2 !important; }
 .react-flow__minimap { border: 1px solid #dae3da; border-radius: 9px; overflow: hidden; bottom: 26px; background: #f8faf7; }
 .react-flow__minimap svg { width: 132px; height: 91px; display: block; }
@@ -140,11 +155,6 @@ dialog::backdrop { background: #102b2270; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
 .modal-head h2 { margin: 0; font-size: 17px; }
 .modal-description, .modal-message { font-size: 12px; color: var(--muted); }
-.template-options { display: grid; gap: 7px; }
-.template-options button { display: flex; justify-content: space-between; align-items: center; text-align: left; color: #29483b; border: 1px solid #dce8dc; border-radius: 8px; background: #f3f7f1; padding: 11px; }
-.template-options button:hover { background: #eaf3e8; }
-.template-options strong, .template-options small { display: block; }
-.template-options small { margin-top: 4px; color: var(--muted); }
 .copy-field, .name-form { display: flex; align-items: center; gap: 8px; }
 .invalid-room { padding: 32px; }
 @media (max-width: 1050px) {
@@ -156,6 +166,10 @@ dialog::backdrop { background: #102b2270; }
   .workbench, .workbench.panel-closed { grid-template-columns: 58px minmax(0, 1fr); position: relative; }
   .session-panel { position: absolute; right: 0; top: 43px; bottom: 0; width: min(245px, 65vw); z-index: 5; box-shadow: -12px 0 27px #234b2f20; }
   .palette { padding: 8px 4px; }
+  .editor-toolbar { flex-wrap: wrap; row-gap: 3px; }
+  .connection-tools { order: 3; flex-basis: 100%; padding-bottom: 5px; }
+  .connection-tools select, .disconnect-button { min-height: 34px; }
+  .editor:has(.connection-tools) .connection-banner { top: 82px; }
   .palette-desktop, .crumb > span, .crumb > svg { display: none; }
   .palette .palette-launcher { display: inline-grid; width: 44px; height: 44px; }
   .topbar { padding: 0 9px; gap: 7px; }

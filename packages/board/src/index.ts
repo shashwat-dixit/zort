@@ -2,11 +2,14 @@ import * as Y from 'yjs'
 
 export type Point = { x: number; y: number }
 export type BoardNode = { id: string; kind: string; label: string; position: Point }
+export type EdgeDirection = 'one-way' | 'two-way'
+type EdgeSide = 'source' | 'target'
 export type BoardEdge = {
   id: string
   source: string
   target: string
   label: string
+  direction: EdgeDirection
   sourceHandle?: 'right' | 'bottom'
   targetHandle?: 'left' | 'top'
 }
@@ -39,6 +42,21 @@ export const kindLabels = {
   'distributed-log': 'Distributed log',
   'metrics-collector': 'Metrics collector',
   'secrets-manager': 'Secrets manager',
+  'amazon-ec2': 'Amazon EC2',
+  'aws-lambda': 'AWS Lambda',
+  'amazon-s3': 'Amazon S3',
+  'amazon-rds': 'Amazon RDS',
+  'amazon-dynamodb': 'Amazon DynamoDB',
+  'amazon-sqs': 'Amazon SQS',
+  'amazon-sns': 'Amazon SNS',
+  'amazon-api-gateway': 'Amazon API Gateway',
+  'amazon-cloudfront': 'Amazon CloudFront',
+  redis: 'Redis',
+  'apache-kafka': 'Apache Kafka',
+  postgresql: 'PostgreSQL',
+  mongodb: 'MongoDB',
+  kubernetes: 'Kubernetes',
+  nginx: 'NGINX',
 } as const
 
 export type NodeKind = keyof typeof kindLabels
@@ -47,6 +65,24 @@ export const roomIdPattern = /^[a-zA-Z0-9_-]{1,48}$/
 
 function record(fields: Record<string, unknown>) {
   return new Y.Map(Object.entries(fields))
+}
+
+type Endpoint = { nodeId: string; handle?: string }
+
+const endpointKeys = { source: 'sourceEndpoint', target: 'targetEndpoint' } as const
+const handleKeys = { source: 'sourceHandle', target: 'targetHandle' } as const
+
+function readEndpoint(edge: Y.Map<unknown>, side: EdgeSide): Endpoint {
+  const current = edge.get(endpointKeys[side]) as Partial<Endpoint> | null | undefined
+  if (typeof current?.nodeId === 'string') {
+    return { nodeId: current.nodeId, handle: current.handle }
+  }
+  const legacyHandle = edge.get(handleKeys[side])
+  return { nodeId: String(edge.get(side)), handle: typeof legacyHandle === 'string' ? legacyHandle : undefined }
+}
+
+function readDirection(edge: Y.Map<unknown>): EdgeDirection {
+  return edge.get('direction') === 'two-way' ? 'two-way' : 'one-way'
 }
 
 export class Board {
@@ -77,13 +113,11 @@ export class Board {
     }
     const visibleIds = new Set(nodes.map(({ id }) => id))
     for (const [id, edge] of this.edges) {
-      const source = String(edge.get('source'))
-      const target = String(edge.get('target'))
+      const { nodeId: source, handle: sourceHandle } = readEndpoint(edge, 'source')
+      const { nodeId: target, handle: targetHandle } = readEndpoint(edge, 'target')
       if (visibleIds.has(source) && visibleIds.has(target)) {
-        const sourceHandle = edge.get('sourceHandle')
-        const targetHandle = edge.get('targetHandle')
         edges.push({
-          id, source, target, label: String(edge.get('label') ?? ''),
+          id, source, target, label: String(edge.get('label') ?? ''), direction: readDirection(edge),
           sourceHandle: sourceHandle === 'right' || sourceHandle === 'bottom' ? sourceHandle : undefined,
           targetHandle: targetHandle === 'left' || targetHandle === 'top' ? targetHandle : undefined,
         })
@@ -124,6 +158,29 @@ export class Board {
     return id
   }
 
+  setEdgeDirection(id: string, direction: EdgeDirection) {
+    const edge = this.edges.get(id)
+    if (!edge || readDirection(edge) === direction) return
+    this.doc.transact(() => edge.set('direction', direction), this.origin)
+  }
+
+  reconnect(id: string, side: EdgeSide, nodeId: string, handle?: string | null) {
+    const edge = this.edges.get(id)
+    if (!edge || !this.nodes.has(nodeId)) return
+    const current = readEndpoint(edge, side)
+    const other = readEndpoint(edge, side === 'source' ? 'target' : 'source')
+    if (!this.nodes.has(current.nodeId) || !this.nodes.has(other.nodeId)) return
+
+    const handleMatchesSide = side === 'source'
+      ? handle === 'right' || handle === 'bottom'
+      : handle === 'left' || handle === 'top'
+    const nextHandle = handleMatchesSide ? handle : undefined
+    if (current.nodeId === nodeId && current.handle === nextHandle) return
+    this.doc.transact(() => {
+      edge.set(endpointKeys[side], { nodeId, handle: nextHandle })
+    }, this.origin)
+  }
+
   rename(type: 'node' | 'edge', id: string, label: string) {
     const entry = (type === 'node' ? this.nodes : this.edges).get(id)
     const nextLabel = label.trim()
@@ -144,7 +201,7 @@ export class Board {
     const removedEdges = new Set(edgeIds)
     this.doc.transact(() => {
       for (const [id, edge] of this.edges) {
-        if (removedNodes.has(String(edge.get('source'))) || removedNodes.has(String(edge.get('target')))) {
+        if (removedNodes.has(readEndpoint(edge, 'source').nodeId) || removedNodes.has(readEndpoint(edge, 'target').nodeId)) {
           removedEdges.add(id)
         }
       }

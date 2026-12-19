@@ -10,8 +10,9 @@ import type { NodeKind } from '@zort/board'
 
 export const commonGroups = ['Traffic', 'Services', 'Data and messaging', 'Notes'] as const
 export const specializedGroups = ['Networking', 'Processing', 'Data infrastructure', 'Operations'] as const
+export const technologyGroups = ['AWS', 'Databases and streaming', 'Runtime and routing'] as const
 
-type Group = (typeof commonGroups)[number] | (typeof specializedGroups)[number]
+type Group = (typeof commonGroups)[number] | (typeof specializedGroups)[number] | (typeof technologyGroups)[number]
 type Tone = 'client' | 'service' | 'database' | 'queue' | 'cache' | 'note'
 type ComponentPresentation = {
   icon: LucideIcon
@@ -47,6 +48,21 @@ const catalog: Record<NodeKind, ComponentPresentation> = {
   'distributed-log': { icon: ListOrdered, tone: 'queue', description: 'Retain events for replay', group: 'Data infrastructure' },
   'metrics-collector': { icon: ChartNoAxesCombined, tone: 'cache', description: 'Collect service metrics', group: 'Operations' },
   'secrets-manager': { icon: KeyRound, tone: 'cache', description: 'Store and retrieve secrets', group: 'Operations' },
+  'amazon-ec2': { icon: Server, tone: 'service', description: 'Virtual server', group: 'AWS' },
+  'aws-lambda': { icon: Zap, tone: 'service', description: 'Run functions on demand', group: 'AWS' },
+  'amazon-s3': { icon: Archive, tone: 'database', description: 'Object storage', group: 'AWS' },
+  'amazon-rds': { icon: Database, tone: 'database', description: 'Managed relational database', group: 'AWS' },
+  'amazon-dynamodb': { icon: Layers3, tone: 'database', description: 'Managed NoSQL database', group: 'AWS' },
+  'amazon-sqs': { icon: ListOrdered, tone: 'queue', description: 'Managed message queue', group: 'AWS' },
+  'amazon-sns': { icon: Radio, tone: 'queue', description: 'Publish to subscribers', group: 'AWS' },
+  'amazon-api-gateway': { icon: Router, tone: 'client', description: 'Route API requests', group: 'AWS' },
+  'amazon-cloudfront': { icon: Globe2, tone: 'client', description: 'Content delivery network', group: 'AWS' },
+  redis: { icon: Layers3, tone: 'cache', description: 'In-memory data store', group: 'Databases and streaming' },
+  'apache-kafka': { icon: Workflow, tone: 'queue', description: 'Distributed event streaming', group: 'Databases and streaming' },
+  postgresql: { icon: Database, tone: 'database', description: 'Relational database', group: 'Databases and streaming' },
+  mongodb: { icon: Database, tone: 'database', description: 'Document database', group: 'Databases and streaming' },
+  kubernetes: { icon: Waypoints, tone: 'service', description: 'Container orchestration', group: 'Runtime and routing' },
+  nginx: { icon: ArrowRightLeft, tone: 'client', description: 'Web server and reverse proxy', group: 'Runtime and routing' },
 }
 
 const unknownComponent = { label: 'Component', icon: Box, tone: 'service' as const }

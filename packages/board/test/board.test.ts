@@ -96,3 +96,97 @@ test('the board hides a stored component with an invalid position and its connec
     board.doc.destroy()
   }
 })
+
+test('existing connectors default to one-way and an arrow change can sync and undo', () => {
+  const board = new Board(new Y.Doc())
+  const peer = new Board(new Y.Doc())
+  try {
+    const source = board.addNode('redis', { x: 0, y: 0 })
+    const target = board.addNode('postgresql', { x: 200, y: 0 })
+    const id = board.connect(source, target)!
+    const [original] = board.read().edges
+    assert.equal(original.direction, 'one-way')
+    board.setEdgeDirection(id, 'two-way')
+    sync(board, peer)
+    assert.deepEqual(peer.read().edges, [{ ...original, direction: 'two-way' }])
+
+    board.undo.undo()
+    sync(board, peer)
+    assert.deepEqual(peer.read().edges, [original])
+  } finally {
+    board.doc.destroy()
+    peer.doc.destroy()
+  }
+})
+
+test('reconnect keeps the edge and its label, and deletes it only when a current endpoint is removed', () => {
+  const board = new Board(new Y.Doc())
+  try {
+    const original = board.addNode('client', { x: 0, y: 0 })
+    const current = board.addNode('nginx', { x: 0, y: 100 })
+    const target = board.addNode('amazon-ec2', { x: 200, y: 0 })
+    const id = board.connect(original, target, 'right', 'left')!
+    board.rename('edge', id, 'Route request')
+    board.setEdgeDirection(id, 'two-way')
+    board.reconnect(id, 'source', current, 'bottom')
+    assert.deepEqual(board.read().edges, [{
+      id, source: current, target, label: 'Route request', direction: 'two-way', sourceHandle: 'bottom', targetHandle: 'left',
+    }])
+
+    board.remove([original], [])
+    assert.equal(board.read().edges.length, 1)
+    board.remove([current], [])
+    assert.deepEqual(board.read().edges, [])
+    board.undo.undo()
+    assert.equal(board.read().edges[0].source, current)
+  } finally {
+    board.doc.destroy()
+  }
+})
+
+test('peers can reconnect opposite endpoints without losing either change', () => {
+  const a = new Board(new Y.Doc())
+  const b = new Board(new Y.Doc())
+  try {
+    const client = a.addNode('client', { x: 0, y: 0 })
+    const api = a.addNode('service', { x: 200, y: 0 })
+    const gateway = a.addNode('amazon-api-gateway', { x: 0, y: 100 })
+    const queue = a.addNode('amazon-sqs', { x: 200, y: 100 })
+    const id = a.connect(client, api)!
+    sync(a, b)
+
+    a.reconnect(id, 'source', gateway, 'bottom')
+    b.reconnect(id, 'target', queue, 'top')
+    sync(a, b)
+    sync(b, a)
+    assert.deepEqual(a.read().edges, b.read().edges)
+    assert.deepEqual(a.read().edges[0], {
+      id, source: gateway, target: queue, direction: 'one-way', label: '', sourceHandle: 'bottom', targetHandle: 'top',
+    })
+  } finally {
+    a.doc.destroy()
+    b.doc.destroy()
+  }
+})
+
+test('a concurrent deletion hides a connector reattached to the deleted endpoint', () => {
+  const a = new Board(new Y.Doc())
+  const b = new Board(new Y.Doc())
+  try {
+    const source = a.addNode('client', { x: 0, y: 0 })
+    const target = a.addNode('service', { x: 200, y: 0 })
+    const replacement = a.addNode('apache-kafka', { x: 200, y: 100 })
+    const id = a.connect(source, target)!
+    sync(a, b)
+
+    a.reconnect(id, 'target', replacement, 'left')
+    b.remove([replacement], [])
+    sync(a, b)
+    sync(b, a)
+    assert.deepEqual(a.read().edges, [])
+    assert.deepEqual(a.read(), b.read())
+  } finally {
+    a.doc.destroy()
+    b.doc.destroy()
+  }
+})

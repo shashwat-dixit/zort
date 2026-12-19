@@ -16,6 +16,7 @@ const markerEnd = { type: MarkerType.ArrowClosed, width: 16, height: 16, color: 
 const edgeOptions = {
   type: 'smoothstep',
   markerEnd,
+  interactionWidth: 30,
   style: { stroke: '#73847e', strokeWidth: 1.4 },
   labelBgStyle: { fill: '#f3f5f1' },
   labelStyle: { fill: '#53675d', fontWeight: 600, fontSize: 10 },
@@ -31,7 +32,7 @@ function ComponentNode({ data, selected }: NodeProps<CanvasNode>) {
       <Handle type="target" id="top" position={Position.Top} />
       <span className="node-icon"><Icon size={18} strokeWidth={1.85} /></span>
       <div className="node-text">
-        <span>{label}</span>
+        {data.label && data.label !== label && <span>{label}</span>}
         <strong>{data.label || label}</strong>
       </div>
       <Handle type="source" id="right" position={Position.Right} />
@@ -91,7 +92,10 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
       sourceHandle: edge.sourceHandle ?? (vertical ? 'bottom' : 'right'),
       targetHandle: edge.targetHandle ?? (vertical ? 'top' : 'left'),
       selected: selection.edges.includes(edge.id),
-      ariaLabel: edge.label || `Connection from ${source.data.label} to ${target.data.label}`,
+      markerStart: edge.direction === 'two-way' ? markerEnd : undefined,
+      ariaLabel: edge.label || (edge.direction === 'two-way'
+        ? `Two-way connection between ${source.data.label} and ${target.data.label}`
+        : `Connection from ${source.data.label} to ${target.data.label}`),
     }
   })
 
@@ -172,6 +176,18 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
           })
         }}
         onConnect={onConnect}
+        onEdgeClick={(event, edge) => {
+          if (!event.shiftKey && !event.metaKey && !event.ctrlKey) {
+            setSelection({ nodes: [], edges: [edge.id] })
+          }
+        }}
+        onReconnect={(edge, next) => {
+          if (edge.source !== next.source || edge.sourceHandle !== next.sourceHandle) {
+            board.reconnect(edge.id, 'source', next.source, next.sourceHandle)
+          } else if (edge.target !== next.target || edge.targetHandle !== next.targetHandle) {
+            board.reconnect(edge.id, 'target', next.target, next.targetHandle)
+          }
+        }}
         onDelete={({ nodes, edges }) => {
           board.remove(nodes.map(({ id }) => id), edges.map(({ id }) => id))
           setSelection({ nodes: [], edges: [] })

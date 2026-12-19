@@ -28,6 +28,7 @@ export function useRoom(roomId: string, displayName: string) {
   const [recovery, setRecovery] = useState<Recovery>('off')
   const [participants, setParticipants] = useState<Participant[]>([])
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false)
+  const [hasSynced, setHasSynced] = useState(false)
   const providerRef = useRef<HocuspocusProvider | null>(null)
   const setRecoveryRef = useRef<(enabled: boolean) => void>(() => {})
   const nameRef = useRef(displayName)
@@ -120,6 +121,7 @@ export function useRoom(roomId: string, displayName: string) {
     roomBoard.undo.on('stack-item-added', refresh)
     roomBoard.undo.on('stack-item-popped', refresh)
     setStatus('joining')
+    setHasSynced(false)
     if (restore) cacheChange = attachCache()
 
     void cacheChange.then(() => {
@@ -138,7 +140,10 @@ export function useRoom(roomId: string, displayName: string) {
           }
         },
         onSynced: ({ state }) => {
-          if (!disposed && state) setStatus('connected')
+          if (!disposed && state) {
+            setStatus('connected')
+            setHasSynced(true)
+          }
         },
         onAuthenticationFailed: () => {
           if (!disposed) setStatus('unavailable')
@@ -174,6 +179,8 @@ export function useRoom(roomId: string, displayName: string) {
     recovery,
     participants,
     hasUnsyncedChanges,
+    hasSynced,
+    hasPendingEdits: () => providerRef.current?.hasUnsyncedChanges ?? false,
     color: board ? colors[board.doc.clientID % colors.length] : colors[0],
     setCursor: (cursor: Point | null) => providerRef.current?.setAwarenessField('cursor', cursor),
     setRecovery: (enabled: boolean) => setRecoveryRef.current(enabled),
