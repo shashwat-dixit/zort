@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
+import {
+  ArrowUpRight, ChevronRight, CircleHelp, Clipboard, HardDrive, Link2,
+  Network, Plus, Redo2, Trash2, Undo2, Users, Wifi, WifiOff, X,
+} from 'lucide-react'
+import { kindLabels, nodeKinds, roomIdPattern } from '@zort/board'
+import type { BoardTemplate, NodeKind } from '@zort/board'
+import { Diagram, nodeIcons } from './board/Diagram'
+import { getDisplayName, useRoom } from './board/useRoom'
+
+const roomId = location.pathname === '/' ? 'demo' : location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1] ?? ''
+const palette: Record<NodeKind, string> = {
+  client: 'Browser or device',
+  service: 'API or worker',
+  database: 'Persistent data',
+  queue: 'Async messages',
+  cache: 'Fast reads',
+  note: 'Decision or question',
+}
+
+function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  return (
+    <dialog ref={ref} onClose={onClose} aria-labelledby="modal-title">
+      <div className="modal-head">
+        <h2 id="modal-title">{title}</h2>
+        <button className="icon-button" aria-label="Close" onClick={() => ref.current?.close()}><X size={18} /></button>
+      </div>
+      {children}
+    </dialog>
+  )
+}
+
+function CommitField({ value, label, multiline, onCommit }: {
+  value: string; label: string; multiline?: boolean; onCommit: (value: string) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  function commit() {
+    if (draft !== null) onCommit(draft)
+    setDraft(null)
+  }
+  if (multiline) {
+    return <textarea aria-label={label} value={draft ?? value} maxLength={1200} rows={6} onChange={(event) => setDraft(event.target.value)} onBlur={commit} placeholder="Add a prompt for this board…" />
+  }
+  return <input aria-label={label} value={draft ?? value} maxLength={100} onChange={(event) => setDraft(event.target.value)} onBlur={commit} onKeyDown={(event) => {
+    if (event.key === 'Enter') event.currentTarget.blur()
+  }} />
+}
+
+function Workspace() {
+  const [displayName, setDisplayName] = useState(getDisplayName)
+  const [selection, setSelection] = useState({ nodes: [] as string[], edges: [] as string[] })
+  const [dialog, setDialog] = useState<'new' | 'share' | 'name' | null>(null)
+  const [panelOpen, setPanelOpen] = useState(() => !matchMedia('(max-width: 760px)').matches)
+  const [message, setMessage] = useState('')
+  const [creating, setCreating] = useState(false)
+  const room = useRoom(roomId, displayName)
+  const flow = useReactFlow()
+  const { board, diagram, status, recovery, participants } = room
+
+  useEffect(() => {
+    if (!board) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
+      if ((event.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return
+      event.preventDefault()
+      if (event.shiftKey) board?.undo.redo()
+      else board?.undo.undo()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [board])
+
+  function openDialog(next: 'new' | 'share' | 'name') {
+    setMessage('')
+    setDialog(next)
+  }
+
+  async function createBoard(template: BoardTemplate) {
+    if (creating) return
+    setCreating(true)
+    setMessage('')
+    try {
+      const response = await fetch(`/api/rooms?template=${template}`, { method: 'POST' })
+      if (!response.ok) throw new Error('Board unavailable')
+      const { roomId: newId } = await response.json()
+      location.assign(`/r/${newId}`)
+    } catch {
+      setMessage('Could not create a board. Check that the local server is running.')
+      setCreating(false)
+    }
+  }
+
+  function addNode(kind: NodeKind) {
+    const canvas = document.querySelector('.canvas-stage')?.getBoundingClientRect()
+    if (!board || !canvas) return
+    const center = flow.screenToFlowPosition({ x: canvas.left + canvas.width / 2, y: canvas.top + canvas.height / 2 })
+    const anchor = { x: center.x - 80, y: center.y - 33 }
+    const occupied = diagram?.nodes ?? []
+    const choices = [[0, 0], [0, -100], [0, 100], [-195, 0], [195, 0], [-195, -100], [195, 100]]
+      .map(([x, y]) => ({ x: anchor.x + x, y: anchor.y + y }))
+    const position = choices.find((choice) => !occupied.some(({ position }) => {
+      return Math.abs(position.x - choice.x) < 170 && Math.abs(position.y - choice.y) < 85
+    })) ?? { x: anchor.x + 28, y: anchor.y + 28 }
+    setSelection({ nodes: [board.addNode(kind, position)], edges: [] })
+  }
+
+  function saveName(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = String(new FormData(event.currentTarget).get('name') ?? '').trim()
+    if (value) {
+      setDisplayName(value)
+      setDialog(null)
+    }
+  }
+
+  const shareUrl = new URL(`/r/${roomId}`, location.origin).href
+  const selectedNode = diagram?.nodes.find(({ id }) => selection.nodes.includes(id))
+  const selectedEdge = diagram?.edges.find(({ id }) => selection.edges.includes(id))
+  const statusLabel = {
+    joining: 'Joining',
+    connected: 'Connected',
+    reconnecting: 'Reconnecting',
+    unavailable: 'Unavailable',
+  }[status]
+
+  return (
+    <div className="workspace">
+      <header className="topbar">
+        <a href="/" className="brand" aria-label="Zort home"><span className="brand-icon"><Network size={20} /></span><span>Zort</span></a>
+        <div className="top-divider" />
+        <div className="crumb"><span>Workspace</span><ChevronRight size={13} /><strong>{diagram?.title ?? 'Board'}</strong></div>
+        <div className="top-actions">
+          <span className={`room-status ${status}`} role="status">
+            {status === 'connected' || status === 'joining' ? <Wifi size={14} /> : <WifiOff size={14} />}
+            {statusLabel}
+          </span>
+          <button className="top-button" onClick={() => openDialog('new')}><Plus size={16} /> <span>New board</span></button>
+          <button className="primary-button" onClick={() => openDialog('share')}><Link2 size={16} /><span>Share</span></button>
+        </div>
+      </header>
+      <div className={`workbench${panelOpen ? '' : ' panel-closed'}`}>
+        <aside className="palette" aria-label="Component palette">
+          <h2>Components</h2>
+          <div className="palette-list">
+            {nodeKinds.map((kind) => {
+              const Icon = nodeIcons[kind]
+              return (
+                <button key={kind} className="palette-button" onClick={() => addNode(kind)} disabled={!board || status === 'unavailable'} aria-label={`Add ${kindLabels[kind]}`}>
+                  <span className={`palette-icon tone-${kind}`}><Icon size={17} /></span>
+                  <span><strong>{kindLabels[kind]}</strong><small>{palette[kind]}</small></span>
+                  <Plus className="palette-plus" size={14} />
+                </button>
+              )
+            })}
+          </div>
+          <div className="palette-help"><CircleHelp size={15} /><span>Drag between the round handles to connect components.</span></div>
+        </aside>
+
+        <main className="editor">
+          <div className="editor-toolbar">
+            <div className="history-controls">
+              <button className="icon-button" aria-label="Undo" title="Undo" disabled={!board?.undo.canUndo()} onClick={() => board?.undo.undo()}><Undo2 size={18} /></button>
+              <button className="icon-button" aria-label="Redo" title="Redo" disabled={!board?.undo.canRedo()} onClick={() => board?.undo.redo()}><Redo2 size={18} /></button>
+            </div>
+            <button className="text-button" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>{panelOpen ? 'Hide session panel' : 'Show session panel'}</button>
+          </div>
+          {board && diagram && status !== 'unavailable'
+            ? <Diagram board={board} diagram={diagram} selection={selection} setSelection={setSelection} participants={participants} sendCursor={room.setCursor} />
+            : <div className="placeholder">{status === 'unavailable' ? 'This board is unavailable.' : 'Opening board…'}</div>}
+          {status === 'reconnecting' && (
+            <div className="connection-banner" role="status">
+              <WifiOff size={16} /> Edits stay on this device until you reconnect.
+              {room.hasUnsyncedChanges && <strong>Changes pending sync</strong>}
+            </div>
+          )}
+        </main>
+
+        {panelOpen && (
+          <aside className="session-panel" aria-label="Session panel">
+            <section className="session-brief">
+              <h2>Session brief</h2>
+              {board && diagram && status !== 'unavailable' && <>
+                <label>Board title
+                  <CommitField value={diagram.title} label="Board title" onCommit={(value) => board.setMeta('title', value)} />
+                </label>
+                <label>Prompt
+                  <CommitField value={diagram.prompt} label="Prompt" multiline onCommit={(value) => board.setMeta('prompt', value)} />
+                </label>
+              </>}
+            </section>
+
+            {board && (selectedNode || selectedEdge) && (
+              <section className="selection-panel">
+                <h2>{selectedNode ? kindLabels[selectedNode.kind] : 'Connection'}</h2>
+                {selectedNode
+                  ? <CommitField key={selectedNode.id} value={selectedNode.label} label="Component label" onCommit={(value) => board.rename('node', selectedNode.id, value)} />
+                  : selectedEdge && <CommitField key={selectedEdge.id} value={selectedEdge.label} label="Connection label" onCommit={(value) => board.rename('edge', selectedEdge.id, value)} />}
+                <button className="delete-button" onClick={() => {
+                  board.remove(selection.nodes, selection.edges)
+                  setSelection({ nodes: [], edges: [] })
+                }}><Trash2 size={14} /> Delete selection</button>
+              </section>
+            )}
+
+            <section className="people-panel">
+              <h2><Users size={16} /> Participants <span>{participants.length + 1}</span></h2>
+              <button className="participant current-user" onClick={() => openDialog('name')} title="Change your display name">
+                <span style={{ backgroundColor: room.color }}>{displayName.charAt(0).toUpperCase()}</span>
+                <strong>{displayName}</strong><small>You</small>
+              </button>
+              {participants.map((peer) => <div className="participant" key={peer.id}>
+                <span style={{ backgroundColor: peer.color }}>{peer.name.charAt(0).toUpperCase()}</span>
+                <strong>{peer.name}</strong>
+              </div>)}
+            </section>
+
+            <section className="recovery-panel">
+              <h2><HardDrive size={16} /> Browser recovery</h2>
+              <label className="recovery-toggle">
+                <input type="checkbox" checked={recovery === 'ready' || recovery === 'loading'} disabled={recovery === 'loading'} onChange={(event) => room.setRecovery(event.target.checked)} />
+                <span>Keep a copy on this device</span>
+              </label>
+              {recovery === 'ready' && <p>The board can recover after a refresh.</p>}
+              {recovery === 'unavailable' && <p>Browser storage is unavailable.</p>}
+            </section>
+          </aside>
+        )}
+      </div>
+
+      {dialog === 'new' && <Modal title="New board" onClose={() => setDialog(null)}>
+        <div className="template-options">
+          <button onClick={() => void createBoard('blank')} disabled={creating}><span><strong>Blank board</strong><small>Start with an empty canvas.</small></span><ArrowUpRight size={17} /></button>
+          <button onClick={() => void createBoard('notifications')} disabled={creating}><span><strong>Notification service</strong><small>Start with an exercise and example diagram.</small></span><ArrowUpRight size={17} /></button>
+        </div>
+        {message && <p role="alert" className="modal-message">{message}</p>}
+      </Modal>}
+      {dialog === 'share' && <Modal title="Share this board" onClose={() => setDialog(null)}>
+        <p className="modal-description">Open this link in a second browser profile on this computer.</p>
+        <div className="copy-field"><input aria-label="Board link" readOnly value={shareUrl} />
+          <button className="primary-button" onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(shareUrl)
+              setMessage('Link copied.')
+            } catch {
+              setMessage('Select the link and copy it.')
+            }
+          }}><Clipboard size={16} /> Copy</button>
+        </div>
+        {message && <p role="status" className="modal-message">{message}</p>}
+      </Modal>}
+      {dialog === 'name' && <Modal title="Your display name" onClose={() => setDialog(null)}>
+        <form className="name-form" onSubmit={saveName}>
+          <input aria-label="Display name" name="name" defaultValue={displayName} maxLength={32} required autoFocus />
+          <button className="primary-button" type="submit">Save name</button>
+        </form>
+      </Modal>}
+    </div>
+  )
+}
+
+export function App() {
+  if (!roomIdPattern.test(roomId)) return <main className="invalid-room"><h1>Board unavailable</h1><a href="/">Open the example board</a></main>
+  return <ReactFlowProvider><Workspace /></ReactFlowProvider>
+}

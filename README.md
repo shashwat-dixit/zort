@@ -1,8 +1,27 @@
-# Zort — Rebuild Spec
+# Zort
 
-This branch is the starting point for a **full rebuild** of Zort, a real-time collaborative whiteboard. Do not extend the current Socket.IO + Zustand + SVG implementation. Treat everything under `app/`, `components/`, `store/`, `server/`, and `lib/` as a **legacy product reference** only.
+Zort is a shared diagram workspace for system design interviews, teaching, and design discussions.
 
-This document is the implementation spec. Follow it as the source of truth for product, architecture, data model, and smoothness requirements.
+## Run the local prototype
+
+Use Node.js 22.13 or newer and pnpm.
+
+```sh
+pnpm install
+pnpm dev:prototype
+```
+
+Open [the example board](http://127.0.0.1:5173/). Use **New board** to start blank or copy the notification-service exercise. To collaborate, copy the board link and open it in a second browser profile on the same computer.
+
+Enable **Keep a copy on this device** to try IndexedDB recovery. An edit stored in this browser is visible to the other profile once it syncs. The local server stores room snapshots in `.zort/prototype.sqlite`.
+
+The prototype uses loopback addresses and open local rooms. The hosted pilot will use host sign-in and role-based guest links.
+
+Run `pnpm check:prototype` for TypeScript checks, `pnpm test:prototype` for the CRDT tests, and `pnpm build:prototype` for the client build.
+
+## Historical whiteboard rebuild spec
+
+The specification below describes the original freehand rebuild. The current prototype uses React Flow for architecture diagrams and Hocuspocus for room sync. The legacy Next.js and Socket.IO app is a product reference.
 
 ---
 
