@@ -106,13 +106,16 @@ test('existing connectors default to one-way and an arrow change can sync and un
     const id = board.connect(source, target)!
     const [original] = board.read().edges
     assert.equal(original.direction, 'one-way')
-    board.setEdgeDirection(id, 'two-way')
+    board.toggleEdgeDirection(id)
     sync(board, peer)
     assert.deepEqual(peer.read().edges, [{ ...original, direction: 'two-way' }])
 
     board.undo.undo()
     sync(board, peer)
     assert.deepEqual(peer.read().edges, [original])
+    board.undo.redo()
+    board.toggleEdgeDirection(id)
+    assert.deepEqual(board.read().edges, [original])
   } finally {
     board.doc.destroy()
     peer.doc.destroy()
@@ -155,8 +158,10 @@ test('peers can reconnect opposite endpoints without losing either change', () =
     const id = a.connect(client, api)!
     sync(a, b)
 
-    a.reconnect(id, 'source', gateway, 'bottom')
-    b.reconnect(id, 'target', queue, 'top')
+    a.reconnect(id, 'source', gateway, 'bottom', 'left')
+    b.reconnect(id, 'target', queue, 'top', 'right')
+    assert.equal(a.read().edges[0].targetHandle, 'left')
+    assert.equal(b.read().edges[0].sourceHandle, 'right')
     sync(a, b)
     sync(b, a)
     assert.deepEqual(a.read().edges, b.read().edges)

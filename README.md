@@ -13,7 +13,9 @@ pnpm dev:prototype
 
 Open [the example board](http://127.0.0.1:5173/). Use **New board** to open a blank canvas. Add an optional title and prompt in the Session brief. To collaborate, copy the board link and open it in a second browser profile on the same computer.
 
-Select a connector to set its arrow direction or disconnect it. Open **Technologies** in the component palette for AWS services, Redis, Apache Kafka, and other named products.
+Double-click or double-tap a connector to switch between one-way and two-way arrows. Select the connector and drag an end to an open part of the canvas to disconnect it, or to another handle to reconnect it. With a connector focused, press **D** to change its direction or **Delete** to remove it.
+
+The palette groups named products with components that have the same role. Find Amazon SQS under **Data and messaging**, and Apache Kafka under **More components → Data infrastructure**. Open the session panel at the right edge of the canvas to change the grid or theme for this browser.
 
 Enable **Keep a copy on this device** to try IndexedDB recovery. An edit stored in this browser is visible to the other profile once it syncs. The local server stores room snapshots in `.zort/prototype.sqlite`.
 

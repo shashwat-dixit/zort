@@ -1,6 +1,7 @@
 import { ChevronDown, Plus } from 'lucide-react'
 import type { NodeKind } from '@zort/board'
-import { commonGroups, componentGroups, specializedGroups, technologyGroups } from './components'
+import { ComponentIcon } from './ComponentIcon'
+import { commonGroups, componentGroups, specializedGroups } from './components'
 
 type PaletteProps = {
   disabled: boolean
@@ -11,10 +12,10 @@ function PaletteGroups({ groups, disabled, onAdd }: PaletteProps & { groups: rea
   return groups.map((group) => (
     <div className="palette-group" role="group" aria-label={group} key={group}>
       <h3>{group}</h3>
-      {componentGroups[group]?.map(({ kind, label, icon: Icon, tone, description }) => (
+      {componentGroups[group]?.map(({ kind, label, displayLabel, description }) => (
         <button key={kind} className="palette-button" onClick={() => onAdd(kind)} disabled={disabled} aria-label={`Add ${label}`}>
-          <span className={`palette-icon tone-${tone}`}><Icon size={17} /></span>
-          <span><strong>{label}</strong><small>{description}</small></span>
+          <ComponentIcon kind={kind} className="palette-icon" size={17} />
+          <span><strong>{displayLabel}</strong><small>{description}</small></span>
           <Plus className="palette-plus" size={14} />
         </button>
       ))}
@@ -26,10 +27,6 @@ export function Palette(props: PaletteProps) {
   return (
     <div className="component-palette" onKeyDown={(event) => event.stopPropagation()}>
       <PaletteGroups groups={commonGroups} {...props} />
-      <details className="more-components">
-        <summary>Technologies <ChevronDown size={15} aria-hidden="true" /></summary>
-        <PaletteGroups groups={technologyGroups} {...props} />
-      </details>
       <details className="more-components">
         <summary>More components <ChevronDown size={15} aria-hidden="true" /></summary>
         <PaletteGroups groups={specializedGroups} {...props} />

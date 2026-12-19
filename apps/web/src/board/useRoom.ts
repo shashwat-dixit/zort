@@ -18,7 +18,11 @@ const colors = ['#27836c', '#715cc7', '#b26634', '#2c79b7', '#c05179']
 const nameKey = 'zort:display-name'
 
 export function getDisplayName() {
-  return sessionStorage.getItem(nameKey) || 'Guest'
+  try {
+    return sessionStorage.getItem(nameKey) || 'Guest'
+  } catch {
+    return 'Guest'
+  }
 }
 
 export function useRoom(roomId: string, displayName: string) {
@@ -168,7 +172,11 @@ export function useRoom(roomId: string, displayName: string) {
   }, [roomId])
 
   useEffect(() => {
-    sessionStorage.setItem(nameKey, displayName)
+    try {
+      sessionStorage.setItem(nameKey, displayName)
+    } catch {
+      // The current tab can still set its awareness name.
+    }
     providerRef.current?.setAwarenessField('name', displayName)
   }, [displayName])
 

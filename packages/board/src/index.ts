@@ -81,6 +81,10 @@ function readEndpoint(edge: Y.Map<unknown>, side: EdgeSide): Endpoint {
   return { nodeId: String(edge.get(side)), handle: typeof legacyHandle === 'string' ? legacyHandle : undefined }
 }
 
+function compatibleHandle(side: EdgeSide, handle?: string | null) {
+  return side === 'source' ? handle === 'right' || handle === 'bottom' : handle === 'left' || handle === 'top'
+}
+
 function readDirection(edge: Y.Map<unknown>): EdgeDirection {
   return edge.get('direction') === 'two-way' ? 'two-way' : 'one-way'
 }
@@ -164,20 +168,26 @@ export class Board {
     this.doc.transact(() => edge.set('direction', direction), this.origin)
   }
 
-  reconnect(id: string, side: EdgeSide, nodeId: string, handle?: string | null) {
+  toggleEdgeDirection(id: string) {
+    const edge = this.edges.get(id)
+    if (edge) this.setEdgeDirection(id, readDirection(edge) === 'two-way' ? 'one-way' : 'two-way')
+  }
+
+  reconnect(id: string, side: EdgeSide, nodeId: string, handle?: string | null, oppositeHandle?: string | null) {
     const edge = this.edges.get(id)
     if (!edge || !this.nodes.has(nodeId)) return
     const current = readEndpoint(edge, side)
-    const other = readEndpoint(edge, side === 'source' ? 'target' : 'source')
+    const otherSide = side === 'source' ? 'target' : 'source'
+    const other = readEndpoint(edge, otherSide)
     if (!this.nodes.has(current.nodeId) || !this.nodes.has(other.nodeId)) return
 
-    const handleMatchesSide = side === 'source'
-      ? handle === 'right' || handle === 'bottom'
-      : handle === 'left' || handle === 'top'
-    const nextHandle = handleMatchesSide ? handle : undefined
+    const nextHandle = compatibleHandle(side, handle) ? handle : undefined
+    const preserveHandle = !other.handle && !edge.has(endpointKeys[otherSide]) && compatibleHandle(otherSide, oppositeHandle)
     if (current.nodeId === nodeId && current.handle === nextHandle) return
     this.doc.transact(() => {
       edge.set(endpointKeys[side], { nodeId, handle: nextHandle })
+      // Keep this fallback separate so a peer's explicit reconnect takes precedence.
+      if (preserveHandle) edge.set(handleKeys[otherSide], oppositeHandle)
     }, this.origin)
   }
 

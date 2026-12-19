@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import {
-  ChevronRight, CircleHelp, Clipboard, HardDrive, Link2, Link2Off,
-  Network, Plus, Redo2, Shapes, Trash2, Undo2, Users, Wifi, WifiOff, X,
+  ChevronRight, Clipboard, HardDrive, Link2, PanelRightClose, PanelRightOpen,
+  Network, Plus, Shapes, Trash2, Users, Wifi, WifiOff, X,
 } from 'lucide-react'
 import { roomIdPattern } from '@zort/board'
 import type { NodeKind } from '@zort/board'
-import { Diagram } from './board/Diagram'
+import { BoardCounts, Diagram } from './board/Diagram'
 import { Palette } from './board/Palette'
+import { useDisplay } from './board/display'
 import { componentFor } from './board/components'
 import { getDisplayName, useRoom } from './board/useRoom'
 
@@ -53,6 +54,7 @@ function CommitField({ value, label, multiline, disabled, onCommit }: {
 }
 
 function Workspace() {
+  const display = useDisplay()
   const [displayName, setDisplayName] = useState(getDisplayName)
   const [selection, setSelection] = useState({ nodes: [] as string[], edges: [] as string[] })
   const [dialog, setDialog] = useState<'share' | 'name' | 'components' | null>(null)
@@ -69,7 +71,7 @@ function Workspace() {
     if (!board) return
     function onKeyDown(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
-      if ((event.target as HTMLElement).closest('input, textarea, [contenteditable="true"]')) return
+      if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
       event.preventDefault()
       if (event.shiftKey) board?.undo.redo()
       else board?.undo.undo()
@@ -134,7 +136,7 @@ function Workspace() {
   const selectedEdge = selection.edges.length === 1
     ? diagram?.edges.find(({ id }) => id === selection.edges[0])
     : undefined
-  const hasBrief = diagram && (diagram.title !== 'Untitled board' || diagram.prompt)
+  const panelLabel = panelOpen ? 'Hide session panel' : 'Show session panel'
   const statusLabel = {
     joining: 'Joining',
     connected: 'Connected',
@@ -149,10 +151,11 @@ function Workspace() {
         <div className="top-divider" />
         <div className="crumb"><span>Workspace</span><ChevronRight size={13} /><strong>{diagram?.title ?? 'Board'}</strong></div>
         <div className="top-actions">
-          <span className={`room-status ${status}`} role="status">
-            {status === 'connected' || status === 'joining' ? <Wifi size={14} /> : <WifiOff size={14} />}
-            {statusLabel}
+          <span className={`room-status ${status}`} tabIndex={0} aria-label={statusLabel}>
+            {status === 'connected' ? <Wifi size={16} aria-hidden /> : <WifiOff size={16} aria-hidden />}
+            <span className="room-tooltip" aria-hidden>{statusLabel}</span>
           </span>
+          <span className="visually-hidden" role="status">Connection status: {statusLabel}</span>
           <button className="top-button" onClick={() => void createBoard()} disabled={creating}><Plus size={16} /> <span>{creating ? 'Creating…' : 'New board'}</span></button>
           <button className="primary-button" onClick={() => openDialog('share')}><Link2 size={16} /><span>Share</span></button>
         </div>
@@ -166,7 +169,6 @@ function Workspace() {
           <div className="palette-desktop">
             <h2>Components</h2>
             <Palette onAdd={addNode} disabled={!board || status === 'unavailable'} />
-            <div className="palette-help"><CircleHelp size={15} /><span>Drag between the round handles to connect components.</span></div>
           </div>
           <button className="icon-button palette-launcher" onClick={() => openDialog('components')} aria-label="Open components" title="Open components">
             <Shapes size={20} />
@@ -174,42 +176,22 @@ function Workspace() {
         </aside>
 
         <main className="editor">
-          <div className="editor-toolbar">
-            <div className="history-controls">
-              <button className="icon-button" aria-label="Undo" title="Undo" disabled={!board?.undo.canUndo()} onClick={() => board?.undo.undo()}><Undo2 size={18} /></button>
-              <button className="icon-button" aria-label="Redo" title="Redo" disabled={!board?.undo.canRedo()} onClick={() => board?.undo.redo()}><Redo2 size={18} /></button>
-            </div>
-            {board && selectedEdge && <div className="connection-tools" aria-label="Connection controls">
-              <select
-                aria-label="Connector direction"
-                value={selectedEdge.direction}
-                onChange={(event) => board.setEdgeDirection(selectedEdge.id, event.target.value === 'two-way' ? 'two-way' : 'one-way')}
-              >
-                <option value="one-way">One-way</option>
-                <option value="two-way">Two-way</option>
-              </select>
-              <button className="disconnect-button" onClick={() => {
-                board.remove([], [selectedEdge.id])
-                setSelection((current) => ({ ...current, edges: [] }))
-              }}><Link2Off size={15} /> Disconnect</button>
-            </div>}
-            <button className="text-button brief-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
-              {panelOpen ? 'Hide session panel' : hasBrief ? 'Show session panel' : 'Add title or prompt'}
-            </button>
-          </div>
           {board && diagram && status !== 'unavailable'
-            ? <Diagram board={board} diagram={diagram} selection={selection} setSelection={setSelection} participants={participants} sendCursor={room.setCursor} />
+            ? <Diagram board={board} diagram={diagram} selection={selection} setSelection={setSelection} participants={participants} sendCursor={room.setCursor} grid={display.grid} colorMode={display.colorMode} />
             : <div className="placeholder">{status === 'unavailable' ? 'This board is unavailable.' : 'Opening board…'}</div>}
-          {status === 'reconnecting' && (
+          {status === 'reconnecting' && room.hasUnsyncedChanges && (
             <div className="connection-banner" role="status">
-              <WifiOff size={16} /> Edits stay on this device until you reconnect.
-              {room.hasUnsyncedChanges && <strong>Changes pending sync</strong>}
+              <WifiOff size={16} /> Changes pending sync
             </div>
           )}
         </main>
 
-        {panelOpen && (
-          <aside className="session-panel" aria-label="Session panel">
+        <button type="button" className="session-toggle" aria-expanded={panelOpen} aria-controls="session-panel" aria-label={panelLabel} title={panelLabel} onClick={() => setPanelOpen(!panelOpen)}>
+          {panelOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
+        </button>
+
+        <aside id="session-panel" className="session-panel" aria-label="Session panel" hidden={!panelOpen}>
+          {panelOpen && <>
             <section className="session-brief">
               <h2>Session brief</h2>
               {board && diagram && status !== 'unavailable' && <>
@@ -235,6 +217,26 @@ function Workspace() {
               </section>
             )}
 
+            <section className="display-panel">
+              <h2>Display</h2>
+              <label>Grid
+                <select value={display.grid} onChange={(event) => display.setGrid(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="broad">Broad gridlines</option>
+                  <option value="thin">Thin gridlines</option>
+                </select>
+              </label>
+              <label>Theme
+                <select value={display.theme} onChange={(event) => display.setTheme(event.target.value)}>
+                  <option value="system">System</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              {diagram && <BoardCounts diagram={diagram} />}
+              <a className="technology-notices" href="/third-party-notices.txt" target="_blank" rel="noopener">Third-party notices</a>
+            </section>
+
             <section className="people-panel">
               <h2><Users size={16} /> Participants <span>{participants.length + 1}</span></h2>
               <button className="participant current-user" onClick={() => openDialog('name')} title="Change your display name">
@@ -256,8 +258,8 @@ function Workspace() {
               {recovery === 'ready' && <p>The board can recover after a refresh.</p>}
               {recovery === 'unavailable' && <p>Browser storage is unavailable.</p>}
             </section>
-          </aside>
-        )}
+          </>}
+        </aside>
       </div>
 
       {dialog === 'share' && <Modal title="Share this board" onClose={() => setDialog(null)}>

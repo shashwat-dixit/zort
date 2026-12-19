@@ -1,39 +1,44 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Background, BackgroundVariant, Handle, MarkerType, MiniMap, Position, ReactFlow,
+  Background, BackgroundVariant, Handle, MarkerType, MiniMap, Panel, Position, ReactFlow,
   ViewportPortal, useNodesInitialized, useReactFlow,
 } from '@xyflow/react'
-import type { Connection, Edge, EdgeChange, Node, NodeChange, NodeProps } from '@xyflow/react'
-import { Layers3, Maximize, Minus, Plus } from 'lucide-react'
+import type { Connection, EdgeChange, Node, NodeChange, NodeProps } from '@xyflow/react'
+import { Layers3, Maximize, Minus, Plus, Redo2, Undo2 } from 'lucide-react'
 import type { Board, Point } from '@zort/board'
 import type { Participant } from './useRoom'
+import { ComponentIcon } from './ComponentIcon'
 import { componentFor } from './components'
+import { ConnectorEdge } from './ConnectorEdge'
+import type { CanvasEdge } from './ConnectorEdge'
+import type { Grid } from './display'
 
 type CanvasNode = Node<{ kind: string; label: string }, 'component'>
 type Selection = { nodes: string[]; edges: string[] }
 
-const markerEnd = { type: MarkerType.ArrowClosed, width: 16, height: 16, color: '#73847e' }
+const marker = { type: MarkerType.ArrowClosed, width: 16, height: 16, color: 'var(--edge)' }
 const edgeOptions = {
-  type: 'smoothstep',
-  markerEnd,
+  type: 'connector',
+  markerEnd: marker,
   interactionWidth: 30,
-  style: { stroke: '#73847e', strokeWidth: 1.4 },
-  labelBgStyle: { fill: '#f3f5f1' },
-  labelStyle: { fill: '#53675d', fontWeight: 600, fontSize: 10 },
+  style: { stroke: 'var(--edge)', strokeWidth: 1.4 },
+  labelBgStyle: { fill: 'var(--canvas)' },
+  labelStyle: { fill: 'var(--muted)', fontWeight: 600, fontSize: 10 },
   labelBgPadding: [6, 4] as [number, number],
   labelBgBorderRadius: 4,
 }
 
 function ComponentNode({ data, selected }: NodeProps<CanvasNode>) {
-  const { icon: Icon, label, tone } = componentFor(data.kind)
+  const { label, displayLabel, tone } = componentFor(data.kind)
+  const customLabel = data.label && data.label !== label
   return (
     <div className={`diagram-node tone-${tone}${selected ? ' is-selected' : ''}`}>
       <Handle type="target" id="left" position={Position.Left} />
       <Handle type="target" id="top" position={Position.Top} />
-      <span className="node-icon"><Icon size={18} strokeWidth={1.85} /></span>
+      <ComponentIcon kind={data.kind} className="node-icon" size={18} />
       <div className="node-text">
-        {data.label && data.label !== label && <span>{label}</span>}
-        <strong>{data.label || label}</strong>
+        {customLabel && <span>{displayLabel}</span>}
+        <strong>{customLabel ? data.label : displayLabel}</strong>
       </div>
       <Handle type="source" id="right" position={Position.Right} />
       <Handle type="source" id="bottom" position={Position.Bottom} />
@@ -42,6 +47,20 @@ function ComponentNode({ data, selected }: NodeProps<CanvasNode>) {
 }
 
 const nodeTypes = { component: ComponentNode }
+const edgeTypes = { connector: ConnectorEdge }
+const proOptions = { hideAttribution: true }
+const gridlines = {
+  broad: { gap: 44, lineWidth: 1.2, color: 'var(--grid-broad)' },
+  thin: { gap: 20, lineWidth: 0.65, color: 'var(--grid-thin)' },
+}
+
+export function BoardCounts({ diagram }: { diagram: ReturnType<Board['read']> }) {
+  const { nodes, edges } = diagram
+  return <div className="board-count" aria-label="Board totals">
+    <span>{nodes.length} {nodes.length === 1 ? 'component' : 'components'}</span>
+    <span>{edges.length} {edges.length === 1 ? 'connection' : 'connections'}</span>
+  </div>
+}
 
 function changedSelection(current: string[], changes: (NodeChange<CanvasNode> | EdgeChange)[]) {
   const next = new Set(current)
@@ -61,15 +80,18 @@ interface DiagramProps {
   setSelection: React.Dispatch<React.SetStateAction<Selection>>
   participants: Participant[]
   sendCursor: (point: Point | null) => void
+  grid: Grid
+  colorMode: 'light' | 'dark'
 }
 
-export function Diagram({ board, diagram, selection, setSelection, participants, sendCursor }: DiagramProps) {
-  const flow = useReactFlow<CanvasNode, Edge>()
+export function Diagram({ board, diagram, selection, setSelection, participants, sendCursor, grid, colorMode }: DiagramProps) {
+  const flow = useReactFlow<CanvasNode, CanvasEdge>()
   const [positions, setPositions] = useState<Record<string, Point>>({})
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({})
   const nodesInitialized = useNodesInitialized()
   const [zoom, setZoom] = useState(1)
   const lastCursorAt = useRef(0)
+  const lastTap = useRef<{ edge: string; point: Point; type: string; at: number } | null>(null)
   const fittedInitially = useRef(false)
 
   const nodes: CanvasNode[] = diagram.nodes.map((node) => ({
@@ -82,20 +104,46 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
     ariaLabel: node.label,
   }))
   const byId = new Map(nodes.map((node) => [node.id, node]))
-  const edges: Edge[] = diagram.edges.map((edge) => {
+  const edges: CanvasEdge[] = diagram.edges.map((edge) => {
     const source = byId.get(edge.source)!
     const target = byId.get(edge.target)!
     const vertical = target.position.y > source.position.y + 95
       && Math.abs(target.position.x - source.position.x) < (target.position.y - source.position.y) * 1.75
+    const sourceHandle = edge.sourceHandle ?? (vertical ? 'bottom' : 'right')
+    const targetHandle = edge.targetHandle ?? (vertical ? 'top' : 'left')
+    const direction = edge.direction === 'two-way' ? 'Two-way' : 'One-way'
     return {
       ...edge,
-      sourceHandle: edge.sourceHandle ?? (vertical ? 'bottom' : 'right'),
-      targetHandle: edge.targetHandle ?? (vertical ? 'top' : 'left'),
+      type: 'connector',
+      sourceHandle,
+      targetHandle,
       selected: selection.edges.includes(edge.id),
-      markerStart: edge.direction === 'two-way' ? markerEnd : undefined,
-      ariaLabel: edge.label || (edge.direction === 'two-way'
-        ? `Two-way connection between ${source.data.label} and ${target.data.label}`
-        : `Connection from ${source.data.label} to ${target.data.label}`),
+      markerStart: edge.direction === 'two-way' ? marker : undefined,
+      ariaLabel: `${direction} connection from ${source.data.label} to ${target.data.label}.${edge.label ? ` ${edge.label}.` : ''} Press D to change direction.`,
+      data: {
+        tap: (point, type) => {
+          const at = performance.now()
+          const previous = lastTap.current
+          if (previous?.edge === edge.id && previous.type === type && at - previous.at < 350
+            && Math.hypot(previous.point.x - point.x, previous.point.y - point.y) < 24) {
+            lastTap.current = null
+            board.toggleEdgeDirection(edge.id)
+          } else {
+            lastTap.current = { edge: edge.id, point, type, at }
+          }
+        },
+        drop: (side, drop) => {
+          if (drop === 'empty') {
+            board.remove([], [edge.id])
+            setSelection((current) => ({ ...current, edges: current.edges.filter((id) => id !== edge.id) }))
+          } else {
+            const current = side === 'source' ? { node: edge.source, handle: sourceHandle } : { node: edge.target, handle: targetHandle }
+            if (drop.node !== current.node || drop.handle !== current.handle) {
+              board.reconnect(edge.id, side, drop.node, drop.handle, side === 'source' ? targetHandle : sourceHandle)
+            }
+          }
+        },
+      },
     }
   })
 
@@ -146,6 +194,20 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
       className="canvas-stage"
       aria-label="Diagram canvas"
       onPointerLeave={() => sendCursor(null)}
+      onPointerDownCapture={(event) => {
+        const target = event.target as Element
+        const edge = target.closest('.connector-body')?.closest('.react-flow__edge')?.getAttribute('data-id')
+        if (edge !== lastTap.current?.edge) lastTap.current = null
+      }}
+      onPointerCancelCapture={() => { lastTap.current = null }}
+      onKeyDown={(event) => {
+        if (event.key.toLowerCase() !== 'd' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
+        const id = (event.target as Element).closest('.react-flow__edge')?.getAttribute('data-id')
+        if (id) {
+          event.preventDefault()
+          board.toggleEdgeDirection(id)
+        }
+      }}
       onPointerMove={(event) => {
         if (performance.now() - lastCursorAt.current < 40) return
         lastCursorAt.current = performance.now()
@@ -153,10 +215,13 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
       }}
     >
       <ReactFlow
-        colorMode="light"
+        colorMode={colorMode}
+        proOptions={proOptions}
+        edgesReconnectable={false}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         defaultEdgeOptions={edgeOptions}
         minZoom={0.2}
         maxZoom={2}
@@ -181,13 +246,6 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
             setSelection({ nodes: [], edges: [edge.id] })
           }
         }}
-        onReconnect={(edge, next) => {
-          if (edge.source !== next.source || edge.sourceHandle !== next.sourceHandle) {
-            board.reconnect(edge.id, 'source', next.source, next.sourceHandle)
-          } else if (edge.target !== next.target || edge.targetHandle !== next.targetHandle) {
-            board.reconnect(edge.id, 'target', next.target, next.targetHandle)
-          }
-        }}
         onDelete={({ nodes, edges }) => {
           board.remove(nodes.map(({ id }) => id), edges.map(({ id }) => id))
           setSelection({ nodes: [], edges: [] })
@@ -195,8 +253,11 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
         onMove={(_, view) => setZoom(view.zoom)}
         deleteKeyCode={['Backspace', 'Delete']}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1.1} color="#cdd6cf" />
-        <MiniMap pannable zoomable style={{ width: 132, height: 91 }} nodeColor="#8caa99" maskColor="#f4f7f2af" ariaLabel="Board overview" />
+        {grid !== 'off' && <Background variant={BackgroundVariant.Lines} {...gridlines[grid]} />}
+        <Panel position="bottom-right" className="board-overview">
+          <MiniMap pannable zoomable style={{ width: 132, height: 91 }} nodeColor="var(--minimap-node)" maskColor="var(--minimap-mask)" ariaLabel="Board overview" />
+          <BoardCounts diagram={diagram} />
+        </Panel>
         <ViewportPortal>
           {participants.map((peer) => peer.cursor && (
             <span className="peer-cursor" key={peer.id} style={{ left: peer.cursor.x, top: peer.cursor.y, color: peer.color }}>
@@ -212,13 +273,18 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
           <span>Choose a client, service, or data store from the palette.</span>
         </div>
       )}
-      <div className="viewport-controls" aria-label="Zoom controls">
-        <button aria-label="Zoom out" title="Zoom out" onClick={() => void flow.zoomOut({ duration: 180 })}><Minus size={16} /></button>
-        <span>{Math.round(zoom * 100)}%</span>
-        <button aria-label="Zoom in" title="Zoom in" onClick={() => void flow.zoomIn({ duration: 180 })}><Plus size={16} /></button>
-        <button aria-label="Fit diagram" title="Fit diagram" onClick={() => void flow.fitView({ maxZoom: 1.05, padding: 0.14, duration: 240 })}><Maximize size={15} /></button>
+      <div className="canvas-controls">
+        <div className="floating-controls" role="group" aria-label="History controls">
+          <button aria-label="Undo" title="Undo" disabled={!board.undo.canUndo()} onClick={() => board.undo.undo()}><Undo2 size={17} /></button>
+          <button aria-label="Redo" title="Redo" disabled={!board.undo.canRedo()} onClick={() => board.undo.redo()}><Redo2 size={17} /></button>
+        </div>
+        <div className="floating-controls" role="group" aria-label="Zoom controls">
+          <button aria-label="Zoom out" title="Zoom out" onClick={() => void flow.zoomOut({ duration: 180 })}><Minus size={16} /></button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button aria-label="Zoom in" title="Zoom in" onClick={() => void flow.zoomIn({ duration: 180 })}><Plus size={16} /></button>
+          <button aria-label="Fit diagram" title="Fit diagram" onClick={() => void flow.fitView({ maxZoom: 1.05, padding: 0.14, duration: 240 })}><Maximize size={15} /></button>
+        </div>
       </div>
-      <span className="board-count">{diagram.nodes.length} {diagram.nodes.length === 1 ? 'component' : 'components'} · {diagram.edges.length} {diagram.edges.length === 1 ? 'connection' : 'connections'}</span>
     </section>
   )
 }
