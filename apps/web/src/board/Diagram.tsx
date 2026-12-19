@@ -4,23 +4,12 @@ import {
   ViewportPortal, useNodesInitialized, useReactFlow,
 } from '@xyflow/react'
 import type { Connection, Edge, EdgeChange, Node, NodeChange, NodeProps } from '@xyflow/react'
-import {
-  Cloud, Database, Layers3, Maximize, Minus, Monitor, Plus, Server, StickyNote,
-} from 'lucide-react'
-import { kindLabels } from '@zort/board'
-import type { Board, NodeKind, Point } from '@zort/board'
+import { Layers3, Maximize, Minus, Plus } from 'lucide-react'
+import type { Board, Point } from '@zort/board'
 import type { Participant } from './useRoom'
+import { componentFor } from './components'
 
-export const nodeIcons = {
-  client: Monitor,
-  service: Server,
-  database: Database,
-  queue: Layers3,
-  cache: Cloud,
-  note: StickyNote,
-}
-
-type CanvasNode = Node<{ kind: NodeKind; label: string }, 'component'>
+type CanvasNode = Node<{ kind: string; label: string }, 'component'>
 type Selection = { nodes: string[]; edges: string[] }
 
 const markerEnd = { type: MarkerType.ArrowClosed, width: 16, height: 16, color: '#73847e' }
@@ -35,15 +24,15 @@ const edgeOptions = {
 }
 
 function ComponentNode({ data, selected }: NodeProps<CanvasNode>) {
-  const Icon = nodeIcons[data.kind]
+  const { icon: Icon, label, tone } = componentFor(data.kind)
   return (
-    <div className={`diagram-node tone-${data.kind}${selected ? ' is-selected' : ''}`}>
+    <div className={`diagram-node tone-${tone}${selected ? ' is-selected' : ''}`}>
       <Handle type="target" id="left" position={Position.Left} />
       <Handle type="target" id="top" position={Position.Top} />
       <span className="node-icon"><Icon size={18} strokeWidth={1.85} /></span>
       <div className="node-text">
-        <span>{kindLabels[data.kind]}</span>
-        <strong>{data.label || kindLabels[data.kind]}</strong>
+        <span>{label}</span>
+        <strong>{data.label || label}</strong>
       </div>
       <Handle type="source" id="right" position={Position.Right} />
       <Handle type="source" id="bottom" position={Position.Bottom} />

@@ -1,9 +1,7 @@
 import * as Y from 'yjs'
 
-export const nodeKinds = ['client', 'service', 'database', 'queue', 'cache', 'note'] as const
-export type NodeKind = (typeof nodeKinds)[number]
 export type Point = { x: number; y: number }
-export type BoardNode = { id: string; kind: NodeKind; label: string; position: Point }
+export type BoardNode = { id: string; kind: string; label: string; position: Point }
 export type BoardEdge = {
   id: string
   source: string
@@ -14,14 +12,36 @@ export type BoardEdge = {
 }
 export type BoardTemplate = 'blank' | 'notifications'
 
-export const kindLabels: Record<NodeKind, string> = {
+export const kindLabels = {
   client: 'Client',
   service: 'Service',
   database: 'Database',
   queue: 'Queue',
   cache: 'Cache',
   note: 'Note',
-}
+  cdn: 'CDN',
+  'load-balancer': 'Load balancer',
+  'api-gateway': 'API gateway',
+  worker: 'Worker',
+  'external-service': 'External service',
+  'object-storage': 'Object storage',
+  'event-bus': 'Event bus',
+  dns: 'DNS',
+  'reverse-proxy': 'Reverse proxy',
+  firewall: 'Firewall',
+  'service-mesh': 'Service mesh',
+  'serverless-function': 'Serverless function',
+  scheduler: 'Scheduler',
+  'stream-processor': 'Stream processor',
+  'search-index': 'Search index',
+  'data-warehouse': 'Data warehouse',
+  'change-data-capture': 'Change data capture',
+  'distributed-log': 'Distributed log',
+  'metrics-collector': 'Metrics collector',
+  'secrets-manager': 'Secrets manager',
+} as const
+
+export type NodeKind = keyof typeof kindLabels
 
 export const roomIdPattern = /^[a-zA-Z0-9_-]{1,48}$/
 
@@ -50,9 +70,9 @@ export class Board {
     const nodes: BoardNode[] = []
     const edges: BoardEdge[] = []
     for (const [id, node] of this.nodes) {
-      const kind = node.get('kind') as NodeKind
+      const kind = node.get('kind')
       const position = node.get('position') as Point
-      if (!nodeKinds.includes(kind) || !Number.isFinite(position?.x) || !Number.isFinite(position?.y)) continue
+      if (typeof kind !== 'string' || !kind.trim() || !Number.isFinite(position?.x) || !Number.isFinite(position?.y)) continue
       nodes.push({ id, kind, position, label: String(node.get('label') ?? '') })
     }
     const visibleIds = new Set(nodes.map(({ id }) => id))

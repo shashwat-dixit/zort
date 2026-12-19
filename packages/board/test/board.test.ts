@@ -52,3 +52,47 @@ test('concurrent node deletion hides an edge to the deleted node after replay', 
     b.doc.destroy()
   }
 })
+
+test('a snapshot keeps original, specialized, and future component types and their connections', () => {
+  const source = new Board(new Y.Doc())
+  const restored = new Board(new Y.Doc())
+  try {
+    const client = source.addNode('client', { x: 0, y: 0 })
+    const mesh = source.addNode('service-mesh', { x: 200, y: 0 })
+    const future = source.addNode('database', { x: 400, y: 0 })
+    source.nodes.get(future)?.set('kind', 'future-storage')
+    source.rename('node', future, 'Custom storage')
+    const firstEdge = source.connect(client, mesh, 'right', 'left')
+    const secondEdge = source.connect(mesh, future, 'right', 'left')
+
+    Y.applyUpdate(restored.doc, Y.encodeStateAsUpdate(source.doc))
+    const { nodes, edges } = restored.read()
+    assert.deepEqual(nodes.map(({ id, kind, label }) => [id, kind, label]), [
+      [client, 'client', 'Client'],
+      [mesh, 'service-mesh', 'Service mesh'],
+      [future, 'future-storage', 'Custom storage'],
+    ])
+    assert.deepEqual(edges.map(({ id, source, target }) => [id, source, target]), [
+      [firstEdge, client, mesh],
+      [secondEdge, mesh, future],
+    ])
+  } finally {
+    source.doc.destroy()
+    restored.doc.destroy()
+  }
+})
+
+test('the board hides a stored component with an invalid position and its connection', () => {
+  const board = new Board(new Y.Doc())
+  try {
+    const source = board.addNode('api-gateway', { x: 0, y: 0 })
+    const target = board.addNode('event-bus', { x: 200, y: 0 })
+    board.connect(source, target)
+    board.nodes.get(target)?.set('position', { x: Infinity, y: 0 })
+
+    assert.deepEqual(board.read().nodes.map(({ id }) => id), [source])
+    assert.deepEqual(board.read().edges, [])
+  } finally {
+    board.doc.destroy()
+  }
+})

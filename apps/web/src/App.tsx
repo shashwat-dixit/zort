@@ -3,27 +3,27 @@ import type { FormEvent, ReactNode } from 'react'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import {
   ArrowUpRight, ChevronRight, CircleHelp, Clipboard, HardDrive, Link2,
-  Network, Plus, Redo2, Trash2, Undo2, Users, Wifi, WifiOff, X,
+  Network, Plus, Redo2, Shapes, Trash2, Undo2, Users, Wifi, WifiOff, X,
 } from 'lucide-react'
-import { kindLabels, nodeKinds, roomIdPattern } from '@zort/board'
+import { roomIdPattern } from '@zort/board'
 import type { BoardTemplate, NodeKind } from '@zort/board'
-import { Diagram, nodeIcons } from './board/Diagram'
+import { Diagram } from './board/Diagram'
+import { Palette } from './board/Palette'
+import { componentFor } from './board/components'
 import { getDisplayName, useRoom } from './board/useRoom'
 
 const roomId = location.pathname === '/' ? 'demo' : location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1] ?? ''
-const palette: Record<NodeKind, string> = {
-  client: 'Browser or device',
-  service: 'API or worker',
-  database: 'Persistent data',
-  queue: 'Async messages',
-  cache: 'Fast reads',
-  note: 'Decision or question',
-}
-
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    ref.current?.showModal()
+    const modal = ref.current
+    const opener = document.activeElement
+    if (!modal) return
+    modal.showModal()
+    return () => {
+      if (modal.open) modal.close()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
   }, [])
   return (
     <dialog ref={ref} onClose={onClose} aria-labelledby="modal-title">
@@ -55,7 +55,7 @@ function CommitField({ value, label, multiline, onCommit }: {
 function Workspace() {
   const [displayName, setDisplayName] = useState(getDisplayName)
   const [selection, setSelection] = useState({ nodes: [] as string[], edges: [] as string[] })
-  const [dialog, setDialog] = useState<'new' | 'share' | 'name' | null>(null)
+  const [dialog, setDialog] = useState<'new' | 'share' | 'name' | 'components' | null>(null)
   const [panelOpen, setPanelOpen] = useState(() => !matchMedia('(max-width: 760px)').matches)
   const [message, setMessage] = useState('')
   const [creating, setCreating] = useState(false)
@@ -76,7 +76,7 @@ function Workspace() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [board])
 
-  function openDialog(next: 'new' | 'share' | 'name') {
+  function openDialog(next: 'new' | 'share' | 'name' | 'components') {
     setMessage('')
     setDialog(next)
   }
@@ -146,20 +146,14 @@ function Workspace() {
       </header>
       <div className={`workbench${panelOpen ? '' : ' panel-closed'}`}>
         <aside className="palette" aria-label="Component palette">
-          <h2>Components</h2>
-          <div className="palette-list">
-            {nodeKinds.map((kind) => {
-              const Icon = nodeIcons[kind]
-              return (
-                <button key={kind} className="palette-button" onClick={() => addNode(kind)} disabled={!board || status === 'unavailable'} aria-label={`Add ${kindLabels[kind]}`}>
-                  <span className={`palette-icon tone-${kind}`}><Icon size={17} /></span>
-                  <span><strong>{kindLabels[kind]}</strong><small>{palette[kind]}</small></span>
-                  <Plus className="palette-plus" size={14} />
-                </button>
-              )
-            })}
+          <div className="palette-desktop">
+            <h2>Components</h2>
+            <Palette onAdd={addNode} disabled={!board || status === 'unavailable'} />
+            <div className="palette-help"><CircleHelp size={15} /><span>Drag between the round handles to connect components.</span></div>
           </div>
-          <div className="palette-help"><CircleHelp size={15} /><span>Drag between the round handles to connect components.</span></div>
+          <button className="icon-button palette-launcher" onClick={() => openDialog('components')} aria-label="Open components" title="Open components">
+            <Shapes size={20} />
+          </button>
         </aside>
 
         <main className="editor">
@@ -197,7 +191,7 @@ function Workspace() {
 
             {board && (selectedNode || selectedEdge) && (
               <section className="selection-panel">
-                <h2>{selectedNode ? kindLabels[selectedNode.kind] : 'Connection'}</h2>
+                <h2>{selectedNode ? componentFor(selectedNode.kind).label : 'Connection'}</h2>
                 {selectedNode
                   ? <CommitField key={selectedNode.id} value={selectedNode.label} label="Component label" onCommit={(value) => board.rename('node', selectedNode.id, value)} />
                   : selectedEdge && <CommitField key={selectedEdge.id} value={selectedEdge.label} label="Connection label" onCommit={(value) => board.rename('edge', selectedEdge.id, value)} />}
@@ -253,6 +247,14 @@ function Workspace() {
           }}><Clipboard size={16} /> Copy</button>
         </div>
         {message && <p role="status" className="modal-message">{message}</p>}
+      </Modal>}
+      {dialog === 'components' && <Modal title="Components" onClose={() => setDialog(null)}>
+        <div className="picker-list">
+          <Palette disabled={!board || status === 'unavailable'} onAdd={(kind) => {
+            addNode(kind)
+            setDialog(null)
+          }} />
+        </div>
       </Modal>}
       {dialog === 'name' && <Modal title="Your display name" onClose={() => setDialog(null)}>
         <form className="name-form" onSubmit={saveName}>
