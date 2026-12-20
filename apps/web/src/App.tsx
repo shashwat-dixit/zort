@@ -13,7 +13,8 @@ import { useDisplay } from './board/display'
 import { componentFor } from './board/components'
 import { getDisplayName, useRoom } from './board/useRoom'
 
-const roomId = location.pathname === '/' ? 'demo' : location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1] ?? ''
+const roomId = location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1] ?? ''
+const isNewBoard = /^\/b\/new\/?$/.test(location.pathname)
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -294,7 +295,27 @@ function Workspace() {
   )
 }
 
+// Interim until local-first boards: /b/new creates a server room and opens it.
+function NewBoard() {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/rooms', { method: 'POST' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Board unavailable')
+        const { roomId: newId } = await response.json()
+        if (typeof newId !== 'string' || !roomIdPattern.test(newId)) throw new Error('Invalid room id')
+        if (!cancelled) location.replace(`/r/${newId}`)
+      })
+      .catch(() => { if (!cancelled) setFailed(true) })
+    return () => { cancelled = true }
+  }, [])
+  if (!failed) return <div className="placeholder" role="status">Opening a blank board…</div>
+  return <main className="invalid-room" role="alert"><h1>Could not create a board</h1><p>Try again in a moment.</p><a href="/">Back to Zort</a></main>
+}
+
 export function App() {
-  if (!roomIdPattern.test(roomId)) return <main className="invalid-room"><h1>Board unavailable</h1><a href="/">Open the example board</a></main>
+  if (isNewBoard) return <NewBoard />
+  if (!roomIdPattern.test(roomId)) return <main className="invalid-room"><h1>Board unavailable</h1><a href="/r/demo">Open the example board</a></main>
   return <ReactFlowProvider><Workspace /></ReactFlowProvider>
 }

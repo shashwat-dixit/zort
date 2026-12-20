@@ -1,0 +1,87 @@
+[
+ {
+  "shape": "session walk-through (custom on the brand)",
+  "theme": "brand",
+  "axes": "light/grotesk-heavy/chromatic-green",
+  "hero": "stage: text over a 12-col grid, a still of the current board with two named cursors across the forest/paper seam",
+  "nav": "the app topbar: wordmark tile, text links",
+  "footer": "one row on the forest band under the close",
+  "imagery": "screenshots 3 from the running app (video removed by request)",
+  "photos": [],
+  "entry": "none",
+  "fingerprint": "field-hero/note-statement/tone-index/capture-left/capture-and-dl-on-well/field-close",
+  "sections": [
+   "hero",
+   "prompt as a note",
+   "component index",
+   "connector capture",
+   "interviewer and candidate",
+   "close",
+   "footer"
+  ],
+  "signature": "the real board with the Interviewer and Candidate cursors at the cache the Candidate added",
+  "waived": [
+   "44c"
+  ],
+  "prompt": "Zort landing page: remove the video",
+  "date": "2026-12-19",
+  "mode": "build"
+ },
+ {
+  "shape": "session walk-through (custom on the brand)",
+  "theme": "brand",
+  "axes": "light/grotesk-heavy/chromatic-green",
+  "hero": "stage: text over a 12-col grid, a looping screen recording of two people on the board across the forest/paper seam",
+  "nav": "the app topbar: wordmark tile, text links",
+  "footer": "one row on the forest band under the close",
+  "imagery": "screen recording 1 (desktop + phone cut) and screenshots 2, all from the running app",
+  "photos": [],
+  "entry": "none",
+  "fingerprint": "field-hero-video/note-statement/tone-index/capture-left/capture-and-dl-on-well/field-close",
+  "sections": [
+   "hero recording",
+   "prompt as a note",
+   "component index",
+   "connector capture",
+   "interviewer and candidate",
+   "close",
+   "footer"
+  ],
+  "signature": "the recording: the Candidate adds a dedup cache while the Interviewer points at the timeout note",
+  "waived": [
+   "44c"
+  ],
+  "prompt": "Zort landing page: add a screen recording of two people drawing",
+  "date": "2026-12-19",
+  "mode": "build"
+ },
+ {
+  "shape": "session walk-through (custom on the brand)",
+  "theme": "brand",
+  "axes": "light/grotesk-heavy/chromatic-green",
+  "hero": "stage: text over a 12-col grid, real board capture across the forest/paper seam",
+  "nav": "the app topbar: wordmark tile, two text links",
+  "footer": "one row on the forest band under the close",
+  "imagery": "screenshots 3 crops (scripted two-tab capture)",
+  "photos": [],
+  "entry": "none",
+  "fingerprint": "field-hero/note-statement/tone-index/capture-left/dl-on-well/field-close",
+  "sections": [
+   "hero",
+   "prompt as a note",
+   "component index",
+   "connector capture",
+   "drawing together dl",
+   "your boards close",
+   "footer"
+  ],
+  "signature": "the real notification-service board with the Candidate cursor on the timeout note",
+  "waived": [
+   "44c",
+   "77"
+  ],
+  "prompt": "Zort landing page using the current Zort design",
+  "date": "2026-12-19",
+  "mode": "build"
+ }
+]

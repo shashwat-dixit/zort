@@ -38,3 +38,4 @@ next-env.d.ts
 # Zort prototype
 /apps/*/dist/
 /.zort/
+/apps/web/.hallmark/shots/

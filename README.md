@@ -11,7 +11,7 @@ pnpm install
 pnpm dev:prototype
 ```
 
-Open [the example board](http://127.0.0.1:5173/). Use **New board** to open a blank canvas. Add an optional title and prompt in the Session brief. To collaborate, copy the board link and open it in a second browser profile on the same computer.
+Open [the landing page](http://127.0.0.1:5173/) or go straight to [the example board](http://127.0.0.1:5173/r/demo). Use **Open a blank board** or **New board** to open a blank canvas. Add an optional title and prompt in the Session brief. To collaborate, copy the board link and open it in a second browser profile on the same computer.
 
 Double-click or double-tap a connector to switch between one-way and two-way arrows. Select the connector and drag an end to an open part of the canvas to disconnect it, or to another handle to reconnect it. With a connector focused, press **D** to change its direction or **Delete** to remove it.
 
