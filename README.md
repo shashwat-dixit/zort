@@ -11,7 +11,25 @@ pnpm install
 pnpm dev:prototype
 ```
 
-Open [the landing page](http://127.0.0.1:5173/) or go straight to [the example board](http://127.0.0.1:5173/r/demo). Use **Open a blank board** or **New board** to open a blank canvas. Add an optional title and prompt in the Session brief. To collaborate, copy the board link and open it in a second browser profile on the same computer.
+Open [the landing page](http://localhost:5173/) or go straight to [the example board](http://localhost:5173/r/demo). Use `localhost`, not `127.0.0.1`: Cognito allows plain http only for `localhost`, so the app sends `127.0.0.1` to `localhost`.
+
+Use **Open a blank board** or **New board** to start a board with no account. The board is saved in this browser only, and the landing page lists it under **Your boards**. To work on it with others, select **Share** and sign in. The board then moves to the server, and you get a link. Anyone with the link joins as a guest; test it in a second browser profile on the same computer. A signed-in host's **New board** opens on the server at once. Add an optional title and prompt in the Session brief.
+
+### Sign-in (optional)
+
+Without sign-in, guests can still use local boards and the example board. To turn it on, create `.env.local` in the repository root. The web app and the sync server both read it:
+
+```sh
+VITE_OIDC_ISSUER=https://cognito-idp.ap-south-1.amazonaws.com/<user pool id>
+VITE_OIDC_CLIENT_ID=<app client id>
+```
+
+The app client is a public client (no secret) with the authorization code grant and the `openid`, `email` and `profile` scopes. Register these URLs on it:
+
+- Callback URLs: `http://localhost:5173/callback`, `http://localhost:4173/callback`
+- Sign-out URLs: `http://localhost:5173/`, `http://localhost:4173/`
+
+Restart `pnpm dev:prototype` after you change `.env.local`.
 
 Double-click or double-tap a connector to switch between one-way and two-way arrows. Select the connector and drag an end to an open part of the canvas to disconnect it, or to another handle to reconnect it. With a connector focused, press **D** to change its direction or **Delete** to remove it.
 
@@ -19,9 +37,9 @@ The palette groups named products with components that have the same role. Find 
 
 Enable **Keep a copy on this device** to try IndexedDB recovery. An edit stored in this browser is visible to the other profile once it syncs. The local server stores room snapshots in `.zort/prototype.sqlite`.
 
-The prototype uses loopback addresses and open local rooms. The hosted pilot will use host sign-in and role-based guest links.
+The prototype uses loopback addresses and open rooms: anyone with a room link can edit it. Role-based guest links come later.
 
-Run `pnpm check:prototype` for TypeScript checks, `pnpm test:prototype` for the CRDT tests, and `pnpm build:prototype` for the client build.
+Run `pnpm check:prototype` for TypeScript checks, `pnpm test:prototype` for the CRDT tests and the server tests (token checks, guest join, moving a local board), and `pnpm build:prototype` for the client build.
 
 ## Historical whiteboard rebuild spec
 

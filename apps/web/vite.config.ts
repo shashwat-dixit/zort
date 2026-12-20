@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import type { Connect, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -7,8 +8,8 @@ const proxy = {
   '/sync': { target: 'ws://127.0.0.1:1234', ws: true },
 }
 
-// `/` is the static landing page (index.html). Board routes load the app (board.html).
-const boardRoute = /^\/(r|b)\/[^/.]+\/?(\?.*)?$/
+// `/` is the static landing page (index.html). Board routes and the sign-in callback load the app (board.html).
+const boardRoute = /^\/((r|b)\/[^/.?]+\/?|callback)(\?.*)?$/
 const rewriteBoardRoutes: Connect.NextHandleFunction = (request, _response, next) => {
   if (request.url && boardRoute.test(request.url)) request.url = '/board.html'
   next()
@@ -21,6 +22,8 @@ const boardRoutes: Plugin = {
 
 export default defineConfig({
   plugins: [react(), boardRoutes],
+  // The repo-root .env.local holds VITE_OIDC_ISSUER and VITE_OIDC_CLIENT_ID; the server reads the same file.
+  envDir: fileURLToPath(new URL('../..', import.meta.url)),
   css: { postcss: { plugins: [] } },
   build: {
     rolldownOptions: {

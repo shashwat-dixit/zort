@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import {
-  ChevronRight, Clipboard, HardDrive, Link2, PanelRightClose, PanelRightOpen,
+  ChevronRight, Clipboard, HardDrive, Link2, LogIn, LogOut, PanelRightClose, PanelRightOpen,
   Network, Plus, Shapes, Trash2, Users, Wifi, WifiOff, X,
 } from 'lucide-react'
+import * as Y from 'yjs'
 import { roomIdPattern } from '@zort/board'
 import type { NodeKind } from '@zort/board'
 import { BoardCounts, Diagram } from './board/Diagram'
@@ -12,9 +13,30 @@ import { Palette } from './board/Palette'
 import { useDisplay } from './board/display'
 import { componentFor } from './board/components'
 import { getDisplayName, useRoom } from './board/useRoom'
+import type { BoardTarget } from './board/useRoom'
+import { createLocalBoard, findLocalBoard, saveLocalBoard } from './board/localBoards'
+import {
+  authEnabled, dropSession, getAccessToken, signIn, signOut, takeIntent, takeSignInError, useAccount,
+} from './auth'
 
-const roomId = location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1] ?? ''
-const isNewBoard = /^\/b\/new\/?$/.test(location.pathname)
+const roomPath = location.pathname.match(/^\/r\/([^/]+)\/?$/)?.[1]
+const localPath = location.pathname.match(/^\/b\/([^/]+)\/?$/)?.[1]
+
+// Send a board to the server as a room the signed-in host owns. With no body the server
+// creates a blank board (D13). With a body it moves a local board (D12).
+async function createRoom(body?: Uint8Array) {
+  const token = await getAccessToken()
+  if (!token) return { ok: false as const, status: 401 }
+  const response = await fetch('/api/rooms', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/octet-stream' } : {}) },
+    body: body && new Blob([body as Uint8Array<ArrayBuffer>]),
+  })
+  if (!response.ok) return { ok: false as const, status: response.status }
+  const { roomId } = await response.json() as { roomId?: unknown }
+  if (typeof roomId !== 'string' || !roomIdPattern.test(roomId)) return { ok: false as const, status: 502 }
+  return { ok: true as const, roomId }
+}
 function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -54,17 +76,24 @@ function CommitField({ value, label, multiline, disabled, onCommit }: {
   }} />
 }
 
-function Workspace() {
+function Workspace({ target }: { target: BoardTarget }) {
+  const isLocal = target.kind === 'local'
+  const account = useAccount()
   const display = useDisplay()
   const [displayName, setDisplayName] = useState(getDisplayName)
   const [selection, setSelection] = useState({ nodes: [] as string[], edges: [] as string[] })
-  const [dialog, setDialog] = useState<'share' | 'name' | 'components' | null>(null)
+  const [dialog, setDialog] = useState<'share' | 'name' | 'components' | null>(() => {
+    if (isLocal || new URLSearchParams(location.search).get('share') !== '1') return null
+    history.replaceState(null, '', location.pathname)
+    return 'share'
+  })
+  const [moving, setMoving] = useState(false)
   const [panelOpen, setPanelOpen] = useState(() => !matchMedia('(max-width: 760px)').matches)
   const [message, setMessage] = useState('')
   const [creating, setCreating] = useState(false)
-  const [createError, setCreateError] = useState('')
+  const [createError, setCreateError] = useState(() => takeSignInError() ? 'Sign-in failed. Try again.' : '')
   const [newBoardPath, setNewBoardPath] = useState('')
-  const room = useRoom(roomId, displayName)
+  const room = useRoom(target, displayName)
   const flow = useReactFlow()
   const { board, diagram, status, recovery, participants } = room
 
@@ -81,23 +110,84 @@ function Workspace() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [board])
 
+  // After sign-in from Share on this local board, move it once (D11). The intent is
+  // removed first, so a failure or a reload does not loop.
+  const intentHandled = useRef(false)
+  useEffect(() => {
+    if (!isLocal || !board || status !== 'local' || intentHandled.current) return
+    intentHandled.current = true
+    const intent = takeIntent()
+    if (intent?.localId === target.id && account) void moveToServer()
+  }, [board, status, account])
+
+  function leaveWithEdits() {
+    if (!isLocal && room.hasPendingEdits()) {
+      setCreateError('Wait for your edits to sync, then try again.')
+      return false
+    }
+    return true
+  }
+
+  async function startSignIn(intent?: { type: 'share'; localId: string }) {
+    if (!leaveWithEdits()) return
+    try {
+      await signIn({ returnTo: location.pathname, intent })
+    } catch {
+      setCreateError('Sign-in is unavailable. Try again.')
+    }
+  }
+
+  async function moveToServer() {
+    if (!board || moving) return
+    setMoving(true)
+    setMessage('')
+    try {
+      const result = await createRoom(Y.encodeStateAsUpdate(board.doc))
+      if (!result.ok) {
+        if (result.status === 401) await dropSession()
+        setMessage({
+          401: 'Sign in again to share this board.',
+          413: 'This board is too large to share.',
+        }[result.status as 401 | 413] ?? 'Could not make a share link. Try again.')
+        setDialog('share')
+        setMoving(false)
+        return
+      }
+      saveLocalBoard({ id: target.id, title: diagram?.title ?? 'Untitled board', updatedAt: Date.now(), roomId: result.roomId })
+      try {
+        await room.clearLocal()
+      } catch {
+        // The room has the board. A stale local copy is harmless: the index now opens the room.
+      }
+      location.replace(`/r/${result.roomId}?share=1`)
+    } catch {
+      setMessage('Could not make a share link. Try again.')
+      setDialog('share')
+      setMoving(false)
+    }
+  }
+
   function openDialog(next: 'share' | 'name' | 'components') {
     setMessage('')
     setDialog(next)
   }
 
+  // A guest gets a local board with no sign-in (D11). A signed-in host gets a room they own (D13).
   async function createBoard() {
     if (creating) return
     setCreating(true)
     setCreateError('')
     setNewBoardPath('')
     try {
-      const response = await fetch('/api/rooms', { method: 'POST' })
-      if (!response.ok) throw new Error('Board unavailable')
-      const { roomId: newId } = await response.json()
-      if (typeof newId !== 'string' || !roomIdPattern.test(newId)) throw new Error('Invalid room id')
-      const path = `/r/${newId}`
-      if (room.hasPendingEdits()) {
+      let path = ''
+      if (account) {
+        const result = await createRoom()
+        if (result.ok) path = `/r/${result.roomId}`
+        else if (result.status === 401) await dropSession()
+        else throw new Error('Board unavailable')
+      }
+      path ||= `/b/${createLocalBoard()}`
+      if (!isLocal && room.hasPendingEdits()) {
         setNewBoardPath(path)
       } else {
         location.assign(path)
@@ -132,7 +222,7 @@ function Workspace() {
     }
   }
 
-  const shareUrl = new URL(`/r/${roomId}`, location.origin).href
+  const shareUrl = new URL(`/r/${target.id}`, location.origin).href
   const selectedNode = diagram?.nodes.find(({ id }) => selection.nodes.includes(id))
   const selectedEdge = selection.edges.length === 1
     ? diagram?.edges.find(({ id }) => id === selection.edges[0])
@@ -143,6 +233,7 @@ function Workspace() {
     connected: 'Connected',
     reconnecting: 'Reconnecting',
     unavailable: 'Unavailable',
+    local: 'Saved on this device',
   }[status]
 
   return (
@@ -153,12 +244,15 @@ function Workspace() {
         <div className="crumb"><span>Workspace</span><ChevronRight size={13} /><strong>{diagram?.title ?? 'Board'}</strong></div>
         <div className="top-actions">
           <span className={`room-status ${status}`} tabIndex={0} aria-label={statusLabel}>
-            {status === 'connected' ? <Wifi size={16} aria-hidden /> : <WifiOff size={16} aria-hidden />}
+            {status === 'local' ? <HardDrive size={16} aria-hidden /> : status === 'connected' ? <Wifi size={16} aria-hidden /> : <WifiOff size={16} aria-hidden />}
             <span className="room-tooltip" aria-hidden>{statusLabel}</span>
           </span>
           <span className="visually-hidden" role="status">Connection status: {statusLabel}</span>
           <button className="top-button" title="New board" aria-label={creating ? 'Creating…' : 'New board'} onClick={() => void createBoard()} disabled={creating}><Plus size={16} /> <span>{creating ? 'Creating…' : 'New board'}</span></button>
           <button className="primary-button" title="Share" aria-label="Share" onClick={() => openDialog('share')}><Link2 size={16} /><span>Share</span></button>
+          {authEnabled && (account
+            ? <button className="top-button" title={`Signed in as ${account.email ?? account.name}. Sign out`} aria-label="Sign out" onClick={() => { if (leaveWithEdits()) void signOut() }}><LogOut size={16} /><span>Sign out</span></button>
+            : <button className="top-button" title="Sign in" aria-label="Sign in" onClick={() => void startSignIn()}><LogIn size={16} /><span>Sign in</span></button>)}
         </div>
         {createError && <div className="create-feedback" role="alert">{createError}</div>}
         {newBoardPath && <div className="create-feedback" role="status">
@@ -180,6 +274,12 @@ function Workspace() {
           {board && diagram && status !== 'unavailable'
             ? <Diagram board={board} diagram={diagram} selection={selection} setSelection={setSelection} participants={participants} sendCursor={room.setCursor} grid={display.grid} colorMode={display.colorMode} />
             : <div className="placeholder">{status === 'unavailable' ? 'This board is unavailable.' : 'Opening board…'}</div>}
+          {isLocal && recovery === 'unavailable' && (
+            <div className="connection-banner" role="status">
+              <HardDrive size={16} /> Browser storage is off. This board stays only while this tab is open.
+            </div>
+          )}
+          {moving && <div className="connection-banner" role="status">Making a share link…</div>}
           {status === 'reconnecting' && room.hasUnsyncedChanges && (
             <div className="connection-banner" role="status">
               <WifiOff size={16} /> Changes pending sync
@@ -250,7 +350,7 @@ function Workspace() {
               </div>)}
             </section>
 
-            <section className="recovery-panel">
+            {!isLocal && <section className="recovery-panel">
               <h2><HardDrive size={16} /> Browser recovery</h2>
               <label className="recovery-toggle">
                 <input type="checkbox" checked={recovery === 'ready' || recovery === 'loading'} disabled={recovery === 'loading'} onChange={(event) => room.setRecovery(event.target.checked)} />
@@ -258,12 +358,31 @@ function Workspace() {
               </label>
               {recovery === 'ready' && <p>The board can recover after a refresh.</p>}
               {recovery === 'unavailable' && <p>Browser storage is unavailable.</p>}
-            </section>
+            </section>}
+            {isLocal && <section className="recovery-panel">
+              <h2><HardDrive size={16} /> On this device</h2>
+              <p>This board is saved in this browser only. Share it to work on it with others.</p>
+            </section>}
           </>}
         </aside>
       </div>
 
-      {dialog === 'share' && <Modal title="Share this board" onClose={() => setDialog(null)}>
+      {dialog === 'share' && isLocal && <Modal title="Share this board" onClose={() => setDialog(null)}>
+        <p className="modal-description">
+          {account
+            ? 'Sharing moves this board to Zort so others can join with a link.'
+            : 'Sign in to share. The board then moves to Zort so others can join with a link.'}
+        </p>
+        <div className="copy-field">
+          {!authEnabled
+            ? <p className="modal-message">Sign-in is not configured on this server.</p>
+            : account
+              ? <button className="primary-button" disabled={moving} onClick={() => void moveToServer()}><Link2 size={16} /> {moving ? 'Making a link…' : 'Make a share link'}</button>
+              : <button className="primary-button" onClick={() => void startSignIn({ type: 'share', localId: target.id })}><LogIn size={16} /> Sign in to share</button>}
+        </div>
+        {message && <p role="status" className="modal-message">{message}</p>}
+      </Modal>}
+      {dialog === 'share' && !isLocal && <Modal title="Share this board" onClose={() => setDialog(null)}>
         <p className="modal-description">Open this link in a second browser profile on this computer.</p>
         <div className="copy-field"><input aria-label="Board link" readOnly value={shareUrl} />
           <button className="primary-button" onClick={async () => {
@@ -295,19 +414,23 @@ function Workspace() {
   )
 }
 
-// Interim until local-first boards: /b/new creates a server room and opens it.
+// /b/new: a guest gets a local board, a signed-in host a room they own.
 function NewBoard() {
+  const account = useAccount()
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let cancelled = false
-    fetch('/api/rooms', { method: 'POST' })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Board unavailable')
-        const { roomId: newId } = await response.json()
-        if (typeof newId !== 'string' || !roomIdPattern.test(newId)) throw new Error('Invalid room id')
-        if (!cancelled) location.replace(`/r/${newId}`)
-      })
-      .catch(() => { if (!cancelled) setFailed(true) })
+    async function open() {
+      if (account) {
+        const result = await createRoom()
+        if (cancelled) return
+        if (result.ok) return location.replace(`/r/${result.roomId}`)
+        if (result.status !== 401) return setFailed(true)
+        await dropSession()
+      }
+      location.replace(`/b/${createLocalBoard()}`)
+    }
+    open().catch(() => { if (!cancelled) setFailed(true) })
     return () => { cancelled = true }
   }, [])
   if (!failed) return <div className="placeholder" role="status">Opening a blank board…</div>
@@ -315,7 +438,16 @@ function NewBoard() {
 }
 
 export function App() {
-  if (isNewBoard) return <NewBoard />
-  if (!roomIdPattern.test(roomId)) return <main className="invalid-room"><h1>Board unavailable</h1><a href="/r/demo">Open the example board</a></main>
-  return <ReactFlowProvider><Workspace /></ReactFlowProvider>
+  if (localPath === 'new') return <NewBoard />
+  if (localPath && roomIdPattern.test(localPath)) {
+    // A local board that was shared now lives in its room.
+    const movedTo = findLocalBoard(localPath)?.roomId
+    if (movedTo) {
+      location.replace(`/r/${movedTo}`)
+      return null
+    }
+    return <ReactFlowProvider><Workspace key={localPath} target={{ kind: 'local', id: localPath }} /></ReactFlowProvider>
+  }
+  if (!roomPath || !roomIdPattern.test(roomPath)) return <main className="invalid-room"><h1>Board unavailable</h1><a href="/r/demo">Open the example board</a></main>
+  return <ReactFlowProvider><Workspace key={roomPath} target={{ kind: 'room', id: roomPath }} /></ReactFlowProvider>
 }

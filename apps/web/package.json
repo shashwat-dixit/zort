@@ -13,6 +13,7 @@
     "@xyflow/react": "12.10.0",
     "@zort/board": "workspace:*",
     "lucide-react": "0.577.0",
+    "oidc-client-ts": "3.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "y-indexeddb": "9.0.12",

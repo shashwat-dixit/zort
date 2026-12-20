@@ -1,4 +1,7 @@
 // Lists the boards kept in this browser. The board app writes the index (`zort:boards`).
+// Cognito sign-in runs on localhost only, and the board list is per origin. Match the board app.
+if (location.hostname === "127.0.0.1") location.replace(location.href.replace("//127.0.0.1", "//localhost"))
+
 type LocalBoard = { id: string; title: string; updatedAt: number }
 
 const boardIdPattern = /^[a-zA-Z0-9_-]{1,48}$/
