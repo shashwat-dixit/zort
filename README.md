@@ -1,8 +1,55 @@
-# Zort — Rebuild Spec
+# Zort
 
-This branch is the starting point for a **full rebuild** of Zort, a real-time collaborative whiteboard. Do not extend the current Socket.IO + Zustand + SVG implementation. Treat everything under `app/`, `components/`, `store/`, `server/`, and `lib/` as a **legacy product reference** only.
+Zort is a shared diagram workspace for system design interviews, teaching, and design discussions.
 
-This document is the implementation spec. Follow it as the source of truth for product, architecture, data model, and smoothness requirements.
+## Run the local prototype
+
+Use Node.js 22.13 or newer and pnpm.
+
+```sh
+pnpm install
+pnpm dev:prototype
+```
+
+Open [the landing page](http://localhost:5173/) or go straight to [the example board](http://localhost:5173/r/demo). Use `localhost`, not `127.0.0.1`: Cognito allows plain http only for `localhost`, so the app sends `127.0.0.1` to `localhost`.
+
+Use **Open a blank board** or **New board** to start a board with no account. The board is saved in this browser only, and the landing page lists it under **Your boards**. To work on it with others, select **Share** and sign in. The board then moves to the server, and you get a link. Anyone with the link joins as a guest; test it in a second browser profile on the same computer. A signed-in host's **New board** opens on the server at once. Add an optional title and prompt in the Session brief.
+
+### Sign-in (optional)
+
+Without sign-in, guests can still use local boards and the example board. To turn it on, create `.env.local` in the repository root. The web app and the sync server both read it:
+
+```sh
+VITE_OIDC_ISSUER=https://cognito-idp.ap-south-1.amazonaws.com/<user pool id>
+VITE_OIDC_CLIENT_ID=<app client id>
+```
+
+The app client is a public client (no secret) with the authorization code grant and the `openid`, `email` and `profile` scopes. Register these URLs on it:
+
+- Callback URLs: `http://localhost:5173/callback`, `http://localhost:4173/callback`
+- Sign-out URLs: `http://localhost:5173/`, `http://localhost:4173/`
+
+Restart `pnpm dev:prototype` after you change `.env.local`.
+
+Double-click or double-tap a connector to switch between one-way and two-way arrows. Select the connector and drag an end to an open part of the canvas to disconnect it, or to another handle to reconnect it. With a connector focused, press **D** to change its direction or **Delete** to remove it.
+
+The palette groups named products with components that have the same role. Find Amazon SQS under **Data and messaging**, and Apache Kafka under **More components → Data infrastructure**. Open the session panel at the right edge of the canvas to change the grid or theme for this browser.
+
+Enable **Keep a copy on this device** to try IndexedDB recovery. An edit stored in this browser is visible to the other profile once it syncs. The local server stores room snapshots in `.zort/prototype.sqlite`.
+
+The prototype uses loopback addresses and open rooms: anyone with a room link can edit it. Role-based guest links come later.
+
+Run `pnpm check:prototype` for TypeScript checks, `pnpm test:prototype` for the CRDT tests and the server tests (token checks, guest join, moving a local board), and `pnpm build:prototype` for the client build.
+
+## Hosted pilot
+
+The pilot runs at [zort.shashwatdixit.com](https://zort.shashwatdixit.com) on the portfolio's EC2 host, behind the portfolio's Caddy. A push to `main` runs the checks, builds an arm64 image (`Dockerfile`), pushes it to `ghcr.io/shashwat-dixit/zort`, and deploys it with `deploy/deploy.sh`. The deploy key can run only that script. To roll back, run `~/zort/deploy.sh rollback` on the host.
+
+In production the Node server also serves the built web app and sends the security headers. Each board holds up to 1 MB and 12 people. A signed-in user can create 30 boards a day. The example board starts again after each session. The database is backed up to S3 every night (`deploy/zort-backup.sh`).
+
+## Historical whiteboard rebuild spec
+
+The specification below describes the original freehand rebuild. The current prototype uses React Flow for architecture diagrams and Hocuspocus for room sync. The legacy Next.js and Socket.IO app is a product reference.
 
 ---
 

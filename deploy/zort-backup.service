@@ -1,0 +1,8 @@
+[Unit]
+Description=Back up the zort database to S3
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/ubuntu/zort/zort-backup.sh

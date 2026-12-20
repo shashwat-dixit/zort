@@ -1,0 +1,12 @@
+{
+  "scanned": "2026-12-20",
+  "findings": {
+    "fonts": "Inter stack, not loaded by the app (apps/web/src/styles.css:4)",
+    "palette": "hex custom properties and literals: forest #19382e topbar, mint #c6ecc8 primary, paper #f7f8f4/#fbfcf9, node tones (apps/web/src/styles.css:1-13, 101-106)",
+    "motion": "none; CSS only",
+    "spacing": "raw px, 8px button radius, 11-14px panel radii",
+    "framework": "Vite 8 + React 19 (apps/web/package.json); icons lucide-react"
+  },
+  "preserve": ["palette", "Inter", "radii", "node tones", "lucide icons", "the topbar as the nav"],
+  "introduce": ["page shape", "OKLCH tokens", "gates", "stamp", "slots", "hero discipline"]
+}

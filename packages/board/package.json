@@ -1,0 +1,9 @@
+{
+  "name": "@zort/board",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": { "test": "tsx --test test/*.test.ts" },
+  "dependencies": { "yjs": "13.6.33" },
+  "devDependencies": { "tsx": "^4.19.2" }
+}

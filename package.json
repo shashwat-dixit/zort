@@ -6,7 +6,11 @@
     "dev": "concurrently \"next dev\" \"tsx watch server/index.ts\"",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "dev:prototype": "pnpm --parallel --filter @zort/web --filter @zort/server dev",
+    "build:prototype": "pnpm --filter @zort/web build",
+    "check:prototype": "pnpm --filter @zort/server check && pnpm --filter @zort/web check",
+    "test:prototype": "pnpm --filter @zort/board test && pnpm --filter @zort/server test"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",
