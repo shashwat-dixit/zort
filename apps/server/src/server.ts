@@ -1,5 +1,5 @@
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { mkdirSync, readFileSync, statfsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,15 +8,40 @@ import { Board, roomIdPattern, seedBoard } from '@zort/board'
 import type { BoardTemplate } from '@zort/board'
 import * as Y from 'yjs'
 import type { Auth } from './auth'
+import { createStaticHandler, securityHeaders } from './static'
 
 export type ConnectionUser = { id: string; email: string | null }
 export type ConnectionContext = { user: ConnectionUser | null }
 
+// Pilot guards (hosted pilot D7). Tests pass smaller values.
+export type Limits = {
+  roomBytes: number // a stored room above this goes read-only
+  heapBytes: number // above this, rooms that are not loaded yet wait
+  minFreeBytes: number // below this free space on the data volume, nothing grows
+  roomsPerDay: number // rooms one user may create in 24 hours
+  connectionsPerRoom: number
+}
+export const defaultLimits: Limits = {
+  roomBytes: 1024 * 1024,
+  heapBytes: 180 * 1024 * 1024,
+  minFreeBytes: 300 * 1024 * 1024,
+  roomsPerDay: 30,
+  connectionsPerRoom: 12,
+}
+
 type Options = {
   dbPath: string
   port?: number
+  host?: string
   // null when VITE_OIDC_ISSUER / VITE_OIDC_CLIENT_ID are not set: guests only, no new server boards.
   auth: Auth | null
+  origins?: Set<string>
+  // Production: the built web app to serve, and the extra connect-src entries for its CSP.
+  staticDir?: string
+  connectSources?: string[]
+  version?: string
+  limits?: Partial<Limits>
+  freeBytes?: () => number
 }
 
 // A local board moves to the server as one Yjs update. Same limit as a WebSocket message.
@@ -54,6 +79,18 @@ function openDatabase(path: string) {
       );
       ALTER TABLE rooms ADD COLUMN owner_id TEXT REFERENCES users(id);
       PRAGMA user_version = 1;
+      COMMIT;
+    `)
+  }
+  if (version < 2) {
+    // SQLite refuses a non-constant default on ADD COLUMN, so createRoom() sets created_at.
+    db.exec(`
+      BEGIN;
+      ALTER TABLE rooms ADD COLUMN created_at TEXT;
+      ALTER TABLE rooms ADD COLUMN full INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX rooms_owner_created ON rooms (owner_id, created_at);
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      PRAGMA user_version = 2;
       COMMIT;
     `)
   }
@@ -97,7 +134,7 @@ export function normalizeBoardUpdate(update: Uint8Array) {
 }
 
 function send(response: ServerResponse, status: number, body: Record<string, unknown>): never {
-  response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  response.writeHead(status, { ...securityHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   response.end(JSON.stringify(body))
   // Hocuspocus uses a falsy rejection to skip its default HTTP response.
   throw null
@@ -107,9 +144,21 @@ function bearer(request: IncomingMessage) {
   return request.headers.authorization?.match(/^Bearer ([\w.~+/=-]+)$/)?.[1] ?? ''
 }
 
-export function createZortServer({ dbPath, port = 1234, auth }: Options) {
+export function createZortServer({
+  dbPath, port = 1234, host = '127.0.0.1', auth, origins = localOrigins, staticDir, connectSources = [], version = 'dev',
+  limits: limitOverrides, freeBytes,
+}: Options) {
+  const limits = { ...defaultLimits, ...limitOverrides }
   const db = openDatabase(dbPath)
-  const insertRoom = db.prepare('INSERT OR IGNORE INTO rooms (id, snapshot, owner_id) VALUES (?, ?, ?)')
+  const dataDir = dirname(dbPath)
+  const insertRoom = db.prepare("INSERT OR IGNORE INTO rooms (id, snapshot, owner_id, created_at) VALUES (?, ?, ?, datetime('now'))")
+  const countRecentRooms = db.prepare("SELECT COUNT(*) AS n FROM rooms WHERE owner_id = ? AND created_at > datetime('now', '-1 day')")
+  const selectFull = db.prepare('SELECT full FROM rooms WHERE id = ?')
+  const markFull = db.prepare('UPDATE rooms SET full = 1 WHERE id = ?')
+  const readSetting = db.prepare('SELECT value FROM settings WHERE key = ?')
+  const writeSetting = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+  const deleteOldDemos = db.prepare("DELETE FROM rooms WHERE id LIKE 'demo-%' AND id != ? AND created_at < datetime('now', '-2 days')")
+  const serveStatic = staticDir ? createStaticHandler({ root: staticDir, connectSources }) : null
   const selectRoom = db.prepare('SELECT 1 FROM rooms WHERE id = ?')
   const readSnapshot = db.prepare('SELECT snapshot FROM rooms WHERE id = ?')
   const storeSnapshot = db.prepare('UPDATE rooms SET snapshot = ? WHERE id = ?')
@@ -164,11 +213,58 @@ export function createZortServer({ dbPath, port = 1234, auth }: Options) {
     }
   }
 
-  createRoom('demo', seeded('notifications'), null)
+  // The demo gets a new room after each session (hosted pilot D7), so one visitor cannot
+  // spoil it for the next, and a cached copy of an old demo cannot merge into the new one.
+  function currentDemo() {
+    const current = (readSetting.get('demo') as { value: string } | undefined)?.value
+    if (current && selectRoom.get(current)) return current
+    return nextDemo()
+  }
+  function nextDemo() {
+    const sequence = Number((readSetting.get('demo-seq') as { value: string } | undefined)?.value ?? 0) + 1
+    const id = `demo-${sequence}`
+    createRoom(id, seeded('notifications'), null)
+    writeSetting.run('demo-seq', String(sequence))
+    writeSetting.run('demo', id)
+    deleteOldDemos.run(id)
+    return id
+  }
+  currentDemo()
+
+  // Free space on the data volume, checked every 60 s. Below the limit, nothing grows.
+  const measureFree = freeBytes ?? (() => {
+    const stats = statfsSync(dataDir)
+    return stats.bavail * stats.bsize
+  })
+  let diskLow = false
+  function checkDisk() {
+    try {
+      const low = measureFree() < limits.minFreeBytes
+      if (low && !diskLow) console.warn('Data volume is low on space: rooms are read-only')
+      diskLow = low
+      if (low) for (const document of server.hocuspocus.documents.values()) setReadOnly(document, 'disk-full')
+    } catch (error) {
+      console.error('Could not read free disk space', error)
+    }
+  }
+
+  type HocuspocusDocument = ReturnType<typeof server.hocuspocus.documents.get> & object
+  function setReadOnly(document: HocuspocusDocument, reason: 'board-full' | 'disk-full') {
+    for (const connection of document.getConnections()) connection.readOnly = true
+    document.broadcastStateless(JSON.stringify({ readOnly: reason }))
+  }
+
+  function lastBackup() {
+    try {
+      return readFileSync(join(dataDir, 'backup-ok'), 'utf8').trim() || null
+    } catch {
+      return null
+    }
+  }
 
   const server = new Server<ConnectionContext>({
-    name: 'Zort local prototype',
-    address: '127.0.0.1',
+    name: 'Zort',
+    address: host,
     port,
     quiet: true,
     debounce: 1000,
@@ -176,14 +272,18 @@ export function createZortServer({ dbPath, port = 1234, auth }: Options) {
     websocketOptions: { maxPayload: maxBoardBytes },
 
     async onUpgrade({ request, socket }) {
-      if (request.url === '/sync' && localOrigins.has(request.headers.origin ?? '')) return
+      if (request.url === '/sync' && origins.has(request.headers.origin ?? '')) return
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       throw null
     },
 
     // Reasons travel to the client as `reason` (Hocuspocus sends `error.reason`).
-    async onAuthenticate({ documentName, token }) {
+    async onAuthenticate({ documentName, token, instance, connectionConfig }) {
       if (!roomIdPattern.test(documentName) || !selectRoom.get(documentName)) throw { reason: 'room-unavailable' }
+      const loaded = instance.documents.get(documentName)
+      if ((loaded?.getConnectionsCount() ?? 0) >= limits.connectionsPerRoom) throw { reason: 'room-full' }
+      if (!loaded && process.memoryUsage().heapUsed > limits.heapBytes) throw { reason: 'server-busy' }
+      if (diskLow || (selectFull.get(documentName) as { full: number } | undefined)?.full) connectionConfig.readOnly = true
       if (!token || !auth) return { user: null }
       const result = await auth.verifyAccessToken(token)
       if (!result.ok) throw { reason: result.kind === 'invalid' ? 'session-expired' : 'auth-unavailable' }
@@ -200,17 +300,33 @@ export function createZortServer({ dbPath, port = 1234, auth }: Options) {
       if (row?.snapshot instanceof Uint8Array) Y.applyUpdate(document, row.snapshot)
     },
 
+    // Always store, then check the real size. Above the cap the room goes read-only
+    // (cursor moves are awareness messages and do not count).
     async onStoreDocument({ document, documentName }) {
-      storeSnapshot.run(Y.encodeStateAsUpdate(document), documentName)
+      const snapshot = Y.encodeStateAsUpdate(document)
+      storeSnapshot.run(snapshot, documentName)
+      if (snapshot.length > limits.roomBytes && !(selectFull.get(documentName) as { full: number } | undefined)?.full) {
+        markFull.run(documentName)
+        setReadOnly(document, 'board-full')
+      }
+    },
+
+    async afterUnloadDocument({ documentName }) {
+      if (documentName === currentDemo()) nextDemo()
     },
 
     async onRequest({ request, response }) {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-      if (request.method === 'GET' && url.pathname === '/api/health') send(response, 200, { status: 'ok' })
+      if (request.method === 'GET' && url.pathname === '/api/health') send(response, 200, { status: 'ok', version, lastBackup: lastBackup() })
+      if (request.method === 'GET' && url.pathname === '/api/demo') send(response, 200, { roomId: currentDemo() })
       if (request.method === 'POST' && url.pathname === '/api/rooms') {
-        if (!localOrigins.has(request.headers.origin ?? '')) send(response, 403, { error: 'Open the local Zort app to create a board.' })
+        if (!origins.has(request.headers.origin ?? '')) send(response, 403, { error: 'Open Zort to create a board.' })
         try {
           const user = await requireUser(request)
+          if (diskLow) throw new HttpError(507, 'Zort is out of space. Try again later.')
+          if ((countRecentRooms.get(user.id) as { n: number }).n >= limits.roomsPerDay) {
+            throw new HttpError(429, 'You created many boards today. Try again tomorrow.')
+          }
           // A body moves a local board to the server. No body creates a board from a template.
           const body = await readBody(request)
           let snapshot: Uint8Array
@@ -233,9 +349,15 @@ export function createZortServer({ dbPath, port = 1234, auth }: Options) {
       }
       const roomId = url.pathname.match(/^\/api\/rooms\/([\w-]{1,48})$/)?.[1]
       if (request.method === 'GET' && roomId && selectRoom.get(roomId)) send(response, 200, { roomId })
-      send(response, 404, { error: 'Board unavailable.' })
+      if (!url.pathname.startsWith('/api/') && serveStatic?.(request, response, url.pathname)) throw null
+      send(response, 404, { error: 'Not found.' })
     },
   })
 
-  return { server, db }
+  checkDisk()
+  const diskTimer = setInterval(checkDisk, 60_000)
+  diskTimer.unref()
+  server.hocuspocus.configuration.extensions.push({ async onDestroy() { clearInterval(diskTimer) } })
+
+  return { server, db, checkDisk, limits }
 }

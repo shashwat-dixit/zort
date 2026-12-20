@@ -1,0 +1,31 @@
+# Zort on the portfolio host (zort-hosted-pilot-approach.md D1, D4). deploy.sh downloads this file
+# from GitHub at the deployed commit and sets ZORT_TAG. Caddy (portfolio) proxies to zort:1234.
+name: zort
+services:
+  zort:
+    image: ghcr.io/shashwat-dixit/zort:${ZORT_TAG:?set ZORT_TAG}
+    container_name: zort
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      ZORT_ORIGINS: https://zort.shashwatdixit.com
+      ZORT_VERSION: ${ZORT_TAG}
+      ZORT_CONNECT_SRC: https://ocean-auth.auth.ap-south-1.amazoncognito.com
+      VITE_OIDC_ISSUER: https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_lFcZpeE8R
+      VITE_OIDC_CLIENT_ID: 3r3bt2085elgh5vdj4heb5ru9r
+    volumes:
+      - zort_data:/data
+    networks:
+      - portfolio
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  portfolio:
+    external: true
+    name: portfolio_default
+
+volumes:
+  zort_data:

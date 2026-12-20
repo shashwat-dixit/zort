@@ -41,6 +41,12 @@ The prototype uses loopback addresses and open rooms: anyone with a room link ca
 
 Run `pnpm check:prototype` for TypeScript checks, `pnpm test:prototype` for the CRDT tests and the server tests (token checks, guest join, moving a local board), and `pnpm build:prototype` for the client build.
 
+## Hosted pilot
+
+The pilot runs at [zort.shashwatdixit.com](https://zort.shashwatdixit.com) on the portfolio's EC2 host, behind the portfolio's Caddy. A push to `main` runs the checks, builds an arm64 image (`Dockerfile`), pushes it to `ghcr.io/shashwat-dixit/zort`, and deploys it with `deploy/deploy.sh`. The deploy key can run only that script. To roll back, run `~/zort/deploy.sh rollback` on the host.
+
+In production the Node server also serves the built web app and sends the security headers. Each board holds up to 1 MB and 12 people. A signed-in user can create 30 boards a day. The example board starts again after each session. The database is backed up to S3 every night (`deploy/zort-backup.sh`).
+
 ## Historical whiteboard rebuild spec
 
 The specification below describes the original freehand rebuild. The current prototype uses React Flow for architecture diagrams and Hocuspocus for room sync. The legacy Next.js and Socket.IO app is a product reference.

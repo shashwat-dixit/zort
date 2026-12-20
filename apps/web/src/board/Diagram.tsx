@@ -82,9 +82,10 @@ interface DiagramProps {
   sendCursor: (point: Point | null) => void
   grid: Grid
   colorMode: 'light' | 'dark'
+  readOnly?: boolean
 }
 
-export function Diagram({ board, diagram, selection, setSelection, participants, sendCursor, grid, colorMode }: DiagramProps) {
+export function Diagram({ board, diagram, selection, setSelection, participants, sendCursor, grid, colorMode, readOnly = false }: DiagramProps) {
   const flow = useReactFlow<CanvasNode, CanvasEdge>()
   const [positions, setPositions] = useState<Record<string, Point>>({})
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({})
@@ -218,6 +219,9 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
         colorMode={colorMode}
         proOptions={proOptions}
         edgesReconnectable={false}
+        nodesDraggable={!readOnly}
+        nodesConnectable={!readOnly}
+        edgesFocusable={!readOnly}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -251,7 +255,7 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
           setSelection({ nodes: [], edges: [] })
         }}
         onMove={(_, view) => setZoom(view.zoom)}
-        deleteKeyCode={['Backspace', 'Delete']}
+        deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
       >
         {grid !== 'off' && <Background variant={BackgroundVariant.Lines} {...gridlines[grid]} />}
         <Panel position="bottom-right" className="board-overview">
@@ -275,8 +279,8 @@ export function Diagram({ board, diagram, selection, setSelection, participants,
       )}
       <div className="canvas-controls">
         <div className="floating-controls" role="group" aria-label="History controls">
-          <button aria-label="Undo" title="Undo" disabled={!board.undo.canUndo()} onClick={() => board.undo.undo()}><Undo2 size={17} /></button>
-          <button aria-label="Redo" title="Redo" disabled={!board.undo.canRedo()} onClick={() => board.undo.redo()}><Redo2 size={17} /></button>
+          <button aria-label="Undo" title="Undo" disabled={readOnly || !board.undo.canUndo()} onClick={() => board.undo.undo()}><Undo2 size={17} /></button>
+          <button aria-label="Redo" title="Redo" disabled={readOnly || !board.undo.canRedo()} onClick={() => board.undo.redo()}><Redo2 size={17} /></button>
         </div>
         <div className="floating-controls" role="group" aria-label="Zoom controls">
           <button aria-label="Zoom out" title="Zoom out" onClick={() => void flow.zoomOut({ duration: 180 })}><Minus size={16} /></button>

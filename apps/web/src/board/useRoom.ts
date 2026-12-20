@@ -49,6 +49,9 @@ export function useRoom(target: BoardTarget, displayName: string) {
   const [participants, setParticipants] = useState<Participant[]>([])
   const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false)
   const [hasSynced, setHasSynced] = useState(false)
+  // Set by the server: a board above the size cap, or a server low on disk (hosted pilot D7).
+  const [readOnly, setReadOnly] = useState<null | 'board-full' | 'disk-full'>(null)
+  const [unavailableReason, setUnavailableReason] = useState<null | 'room-full'>(null)
   const providerRef = useRef<HocuspocusProvider | null>(null)
   const setRecoveryRef = useRef<(enabled: boolean) => void>(() => {})
   const clearLocalRef = useRef<() => Promise<void>>(async () => {})
@@ -148,6 +151,8 @@ export function useRoom(target: BoardTarget, displayName: string) {
     roomBoard.undo.on('stack-item-popped', refresh)
     setStatus('joining')
     setHasSynced(false)
+    setReadOnly(null)
+    setUnavailableReason(null)
     if (restore) cacheChange = attachCache()
 
     void cacheChange.then(() => {
@@ -193,16 +198,32 @@ export function useRoom(target: BoardTarget, displayName: string) {
             setHasSynced(true)
           }
         },
+        onAuthenticated: ({ scope }) => {
+          if (!disposed && scope === 'readonly') setReadOnly((current) => current ?? 'board-full')
+        },
+        onStateless: ({ payload }) => {
+          try {
+            const message = JSON.parse(payload) as { readOnly?: unknown }
+            if (!disposed && (message.readOnly === 'board-full' || message.readOnly === 'disk-full')) setReadOnly(message.readOnly)
+          } catch {
+            // Not a Zort message.
+          }
+        },
         onAuthenticationFailed: ({ reason }) => {
           if (disposed) return
-          if (reason === 'room-unavailable') {
+          if (reason === 'room-full') {
+            // 12 people are in the room. Do not retry.
+            setUnavailableReason('room-full')
+            setStatus('unavailable')
+            providerRef.current?.disconnect()
+          } else if (reason === 'room-unavailable') {
             setStatus('unavailable')
           } else if (reason === 'session-expired' && !guestRetry) {
             // The server refused the token. Continue as a guest one time.
             guestRetry = true
             void dropSession().then(() => providerRef.current?.authenticate())
           } else {
-            // auth-unavailable, or the token could not be read: keep the session and retry.
+            // auth-unavailable, server-busy, or the token could not be read: keep the session and retry.
             setStatus('reconnecting')
             window.clearTimeout(retryTimer)
             retryTimer = window.setTimeout(() => void providerRef.current?.authenticate(), retryDelay)
@@ -246,6 +267,8 @@ export function useRoom(target: BoardTarget, displayName: string) {
     participants,
     hasUnsyncedChanges,
     hasSynced,
+    readOnly,
+    unavailableReason,
     hasPendingEdits: () => providerRef.current?.hasUnsyncedChanges ?? false,
     color: board ? colors[board.doc.clientID % colors.length] : colors[0],
     setCursor: (cursor: Point | null) => providerRef.current?.setAwarenessField('cursor', cursor),

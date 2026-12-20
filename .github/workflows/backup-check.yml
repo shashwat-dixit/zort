@@ -1,0 +1,22 @@
+# Fails when the nightly backup is older than 36 hours, so GitHub emails the owner
+# (zort-hosted-pilot-approach.md D6).
+name: Backup check
+
+on:
+  schedule:
+    - cron: "30 3 * * *" # 09:00 IST, after the 03:00 IST backup
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set -euo pipefail
+          last=$(curl -fsS https://zort.shashwatdixit.com/api/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["lastBackup"] or "")')
+          [ -n "$last" ] || { echo "No backup has succeeded yet." >&2; exit 1; }
+          age=$(( $(date -u +%s) - $(date -u -d "$last" +%s) ))
+          echo "Last backup: $last ($((age / 3600)) hours ago)"
+          [ "$age" -le $((36 * 3600)) ] || { echo "The last backup is older than 36 hours." >&2; exit 1; }

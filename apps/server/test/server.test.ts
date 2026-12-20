@@ -61,6 +61,11 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
+async function demoRoom() {
+  const { roomId } = await (await fetch(`${base}/api/demo`)).json() as { roomId: string }
+  return roomId
+}
+
 function createRoom(headers: Record<string, string> = {}, body?: Uint8Array) {
   return fetch(`${base}/api/rooms`, { method: 'POST', headers: { Origin: origin, ...headers }, body: body && Buffer.from(body) })
 }
@@ -177,8 +182,8 @@ test('a bad or too large board body is refused', async () => {
   assert.equal((await createRoom(auth, new Uint8Array(1024 * 1024 + 1))).status, 413)
 })
 
-test('a guest with no token joins the demo board and syncs', async () => {
-  const joined = await joinRoom('demo')
+test('a guest with no token joins the current demo board and syncs', async () => {
+  const joined = await joinRoom(await demoRoom())
   assert.ok(joined.synced)
   assert.equal(new Board(joined.doc).read().title, 'Design a notification service')
   assert.deepEqual(contexts.at(-1), { user: null })
@@ -186,7 +191,7 @@ test('a guest with no token joins the demo board and syncs', async () => {
 })
 
 test('a valid token puts the Zort user in the connection context', async () => {
-  const joined = await joinRoom('demo', token())
+  const joined = await joinRoom(await demoRoom(), token())
   assert.ok(joined.synced)
   const user = db.prepare('SELECT id, email FROM users WHERE cognito_sub = ?').get('sub-asha') as { id: string; email: string }
   assert.deepEqual(contexts.at(-1), { user: { id: user.id, email: user.email } })
@@ -194,7 +199,7 @@ test('a valid token puts the Zort user in the connection context', async () => {
 })
 
 test('an invalid token is rejected with session-expired, and an unknown room with room-unavailable', async () => {
-  const expired = await joinRoom('demo', token({ iat: 1000, exp: 2000 }))
+  const expired = await joinRoom(await demoRoom(), token({ iat: 1000, exp: 2000 }))
   assert.equal(expired.synced, false)
   assert.equal(expired.reason, 'session-expired')
   await close(expired)

@@ -96,11 +96,12 @@ function Workspace({ target }: { target: BoardTarget }) {
   const room = useRoom(target, displayName)
   const flow = useReactFlow()
   const { board, diagram, status, recovery, participants } = room
+  const readOnly = room.readOnly !== null
 
   useEffect(() => {
     if (!board) return
     function onKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
+      if (readOnly || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
       if ((event.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
       event.preventDefault()
       if (event.shiftKey) board?.undo.redo()
@@ -108,7 +109,7 @@ function Workspace({ target }: { target: BoardTarget }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [board])
+  }, [board, readOnly])
 
   // After sign-in from Share on this local board, move it once (D11). The intent is
   // removed first, so a failure or a reload does not loop.
@@ -148,7 +149,9 @@ function Workspace({ target }: { target: BoardTarget }) {
         setMessage({
           401: 'Sign in again to share this board.',
           413: 'This board is too large to share.',
-        }[result.status as 401 | 413] ?? 'Could not make a share link. Try again.')
+          429: 'You created many boards today. Try again tomorrow.',
+          507: 'Zort is out of space. Try again later.',
+        }[result.status as 401 | 413 | 429 | 507] ?? 'Could not make a share link. Try again.')
         setDialog('share')
         setMoving(false)
         return
@@ -184,7 +187,8 @@ function Workspace({ target }: { target: BoardTarget }) {
         const result = await createRoom()
         if (result.ok) path = `/r/${result.roomId}`
         else if (result.status === 401) await dropSession()
-        else throw new Error('Board unavailable')
+        // At the daily limit (429) or with the server out of space (507), start a local board instead.
+        else if (result.status !== 429 && result.status !== 507) throw new Error('Board unavailable')
       }
       path ||= `/b/${createLocalBoard()}`
       if (!isLocal && room.hasPendingEdits()) {
@@ -263,7 +267,7 @@ function Workspace({ target }: { target: BoardTarget }) {
         <aside className="palette" aria-label="Component palette">
           <div className="palette-desktop">
             <h2>Components</h2>
-            <Palette onAdd={addNode} disabled={!board || status === 'unavailable'} />
+            <Palette onAdd={addNode} disabled={!board || status === 'unavailable' || readOnly} />
           </div>
           <button className="icon-button palette-launcher" onClick={() => openDialog('components')} aria-label="Open components" title="Open components">
             <Shapes size={20} />
@@ -272,8 +276,17 @@ function Workspace({ target }: { target: BoardTarget }) {
 
         <main className="editor">
           {board && diagram && status !== 'unavailable'
-            ? <Diagram board={board} diagram={diagram} selection={selection} setSelection={setSelection} participants={participants} sendCursor={room.setCursor} grid={display.grid} colorMode={display.colorMode} />
-            : <div className="placeholder">{status === 'unavailable' ? 'This board is unavailable.' : 'Opening board…'}</div>}
+            ? <Diagram board={board} diagram={diagram} selection={selection} setSelection={setSelection} participants={participants} sendCursor={room.setCursor} grid={display.grid} colorMode={display.colorMode} readOnly={readOnly} />
+            : <div className="placeholder">{status === 'unavailable'
+              ? room.unavailableReason === 'room-full' ? 'This board is full (12 people). Try again later.' : 'This board is unavailable.'
+              : 'Opening board…'}</div>}
+          {room.readOnly && (
+            <div className="connection-banner" role="status">
+              {room.readOnly === 'board-full'
+                ? 'This board is full. Copy what you need to a new board.'
+                : 'Zort is out of space. This board is read-only for now.'}
+            </div>
+          )}
           {isLocal && recovery === 'unavailable' && (
             <div className="connection-banner" role="status">
               <HardDrive size={16} /> Browser storage is off. This board stays only while this tab is open.
@@ -297,15 +310,15 @@ function Workspace({ target }: { target: BoardTarget }) {
               <h2>Session brief</h2>
               {board && diagram && status !== 'unavailable' && <>
                 <label>Board title
-                  <CommitField value={diagram.title} label="Board title" disabled={!room.hasSynced} onCommit={(value) => board.setMeta('title', value)} />
+                  <CommitField value={diagram.title} label="Board title" disabled={!room.hasSynced || readOnly} onCommit={(value) => board.setMeta('title', value)} />
                 </label>
                 <label>Prompt
-                  <CommitField value={diagram.prompt} label="Prompt" multiline disabled={!room.hasSynced} onCommit={(value) => board.setMeta('prompt', value)} />
+                  <CommitField value={diagram.prompt} label="Prompt" multiline disabled={!room.hasSynced || readOnly} onCommit={(value) => board.setMeta('prompt', value)} />
                 </label>
               </>}
             </section>
 
-            {board && (selectedNode || selectedEdge) && (
+            {board && !readOnly && (selectedNode || selectedEdge) && (
               <section className="selection-panel">
                 <h2>{selectedNode ? componentFor(selectedNode.kind).label : 'Connection'}</h2>
                 {selectedNode
@@ -425,8 +438,8 @@ function NewBoard() {
         const result = await createRoom()
         if (cancelled) return
         if (result.ok) return location.replace(`/r/${result.roomId}`)
-        if (result.status !== 401) return setFailed(true)
-        await dropSession()
+        if (result.status === 401) await dropSession()
+        else if (result.status !== 429 && result.status !== 507) return setFailed(true)
       }
       location.replace(`/b/${createLocalBoard()}`)
     }
@@ -437,7 +450,24 @@ function NewBoard() {
   return <main className="invalid-room" role="alert"><h1>Could not create a board</h1><p>Try again in a moment.</p><a href="/">Back to Zort</a></main>
 }
 
+// /r/demo opens the current demo room. The server starts a new one after each session.
+function DemoRedirect() {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    fetch('/api/demo')
+      .then(async (response) => {
+        const { roomId } = await response.json() as { roomId?: unknown }
+        if (!response.ok || typeof roomId !== 'string' || !roomIdPattern.test(roomId)) throw new Error('No demo')
+        location.replace(`/r/${roomId}${location.search}`)
+      })
+      .catch(() => setFailed(true))
+  }, [])
+  if (!failed) return <div className="placeholder" role="status">Opening the example board…</div>
+  return <main className="invalid-room" role="alert"><h1>The example board is unavailable</h1><a href="/b/new">Open a blank board</a></main>
+}
+
 export function App() {
+  if (roomPath === 'demo') return <DemoRedirect />
   if (localPath === 'new') return <NewBoard />
   if (localPath && roomIdPattern.test(localPath)) {
     // A local board that was shared now lives in its room.
